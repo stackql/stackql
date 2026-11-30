@@ -399,7 +399,11 @@ func queryProviderAuth(ctx queryContext, bundles []string) (map[string]*omnisdk.
 				return nil, fmt.Errorf("service account credentials error: %w", err)
 			}
 		}
-		for provider, credential := range providerAuthByProvider(ctx, bundle) {
+		providerCredentials, err := providerAuthByProvider(ctx, bundle)
+		if err != nil {
+			return nil, err
+		}
+		for provider, credential := range providerCredentials {
 			credentials[provider] = credential
 		}
 	}

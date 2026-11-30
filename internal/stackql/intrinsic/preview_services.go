@@ -199,7 +199,10 @@ func previewArgs(ctx queryContext, cloud string, params map[string]string) (omni
 	}
 	args.DocumentVerifier = verifier
 	args.Params = params
-	args.AuthByProvider = providerAuthByProvider(ctx, cloud)
+	args.AuthByProvider, err = providerAuthByProvider(ctx, cloud)
+	if err != nil {
+		return omnisdk.Args{}, err
+	}
 	args.Endpoint = input.getEndpoint()
 	args.InsecureSkipTLSVerify = input.getInsecureSkipTLSVerify() || ctx.GetRuntimeContext().AllowInsecure
 	args.Dialect = dialect.catalogue()

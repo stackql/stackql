@@ -162,10 +162,14 @@ func openStream(
 	if err != nil {
 		return nil, err
 	}
+	credentials, err := providerAuthByProvider(ctx, resourcePath)
+	if err != nil {
+		return nil, err
+	}
 	input := previewCfg
 	args := omnisdk.Args{
 		Params:                params,
-		AuthByProvider:        providerAuthByProvider(ctx, resourcePath),
+		AuthByProvider:        credentials,
 		Endpoint:              input.getEndpoint(),
 		InsecureSkipTLSVerify: input.getInsecureSkipTLSVerify() || ctx.GetRuntimeContext().AllowInsecure,
 		Tuning:                omnisdk.Tuning{RequestTimeout: apiRequestTimeout(ctx)},
@@ -638,15 +642,25 @@ func authProviderName(cloud string) string {
 	return cloud
 }
 
-func providerAuthByProvider(ctx queryContext, cloud string) map[string]*omnisdk.Auth {
+func providerAuthByProvider(ctx queryContext, cloud string) (map[string]*omnisdk.Auth, error) {
 	if providerAddress(ctx, cloud) != cloud {
-		return nil
+		return map[string]*omnisdk.Auth{}, nil
 	}
 	authCtx := providerAuthContext(ctx, cloud)
 	if authCtx == nil {
-		return nil
+		return map[string]*omnisdk.Auth{}, nil
 	}
-	return map[string]*omnisdk.Auth{authProviderName(cloud): omnisdkAuth(authCtx)}
+	credential := omnisdkAuth(authCtx)
+	if authCtx.OAuthSession != nil {
+		bearer, err := authCtx.OAuthSession.Auth(executionContext(ctx))
+		if err != nil {
+			return nil, err
+		}
+		credential = &bearer
+	} else if authCtx.UsesInteractiveOAuth() {
+		return nil, fmt.Errorf("OAuth sign-in required for %s", authProviderName(cloud))
+	}
+	return map[string]*omnisdk.Auth{authProviderName(cloud): credential}, nil
 }
 
 func omnisdkAuth(authCtx *dto.AuthCtx) *omnisdk.Auth { return dto.OmniAuth(authCtx) }

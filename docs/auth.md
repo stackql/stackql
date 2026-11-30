@@ -1,4 +1,51 @@
+## Interactive OAuth authorization code
 
+Use this flow when the API grants access to a signed-in user. Register a public OAuth client with
+the API's authorization server, enable authorization code with S256 PKCE, and register the
+exact callback `http://127.0.0.1:8765/callback`. Ask for the scopes the API requires, including
+any scope the authorization server requires to issue a refresh token.
+
+1. Set the authorization and token endpoints and client ID in your environment.
+
+   ```sh
+   export STACKQL_OAUTH_AUTHORIZE_URL='https://issuer.example/authorize'
+   export STACKQL_OAUTH_TOKEN_URL='https://issuer.example/token'
+   export STACKQL_OAUTH_CLIENT_ID='your-client-id'
+   ```
+
+2. Start StackQL in the terminal where you'll sign in. Replace `myprovider` with the name of
+   the installed provider and replace `read` with the API's scope.
+
+   ```sh
+   stackql shell --preview='{"unstable":true}' --auth='{
+     "myprovider": {
+       "type": "interactive",
+       "authorization_url_env_var": "STACKQL_OAUTH_AUTHORIZE_URL",
+       "token_url_env_var": "STACKQL_OAUTH_TOKEN_URL",
+       "client_id_env_var": "STACKQL_OAUTH_CLIENT_ID",
+       "redirect_uri": "http://127.0.0.1:8765/callback",
+       "scopes": ["read"]
+     }
+   }'
+   ```
+
+3. Run `AUTH LOGIN myprovider INTERACTIVE;`. Open the URL StackQL prints in a browser on the
+   same machine, sign in, and return to the terminal after the callback.
+4. Run your provider query in that StackQL session. StackQL refreshes the access token before
+   a query when needed.
+
+To sign in again, run `AUTH REVOKE myprovider;` followed by
+`AUTH LOGIN myprovider INTERACTIVE;`. The authorization server may reuse your browser session.
+StackQL uses the same access token throughout a query. If it expires mid-query, sign in again
+if refresh fails, then rerun the query. StackQL has no command to force a refresh while the
+cached access token is valid.
+
+For a confidential client, set `client_secret_env_var` to the name of the environment variable
+that holds its secret. To use a different callback port or path, update both `redirect_uri` and
+the registered callback. The callback must use HTTP on a loopback IP.
+
+For a local end-to-end check, the [Keycloak Robot suite](../test/robot/README.md#keycloak-oauth)
+starts Keycloak in Docker, signs in, and queries its UserInfo endpoint through StackQL.
 
 ## Azure Auth
 
