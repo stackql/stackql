@@ -170,3 +170,20 @@ terminate(process)
 
 ```
 
+
+### Keycloak OAuth
+
+The Keycloak suite starts `quay.io/keycloak/keycloak:26.8.2` with a disposable realm and
+an S256 PKCE public client. It runs the native StackQL CLI, completes the browser callback
+with a cookie-aware HTTP client, queries Keycloak UserInfo, queries again after access token
+expiry, and checks that an invalid callback state blocks authentication. Docker must be
+available to Robot and the StackQL CLI runs on the host.
+
+From the repository root, after building `build/stackql`, run
+
+```sh
+robot --outputdir /tmp/stackql-keycloak test/robot/keycloak/stackql_keycloak_oauth.robot
+```
+
+See the [StackQL OAuth walkthrough](../../docs/auth.md#interactive-oauth-authorization-code)
+for configuring a provider and signing in from the shell.

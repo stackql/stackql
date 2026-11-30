@@ -21,9 +21,14 @@ func (as AuthContexts) Clone() AuthContexts {
 }
 
 type AuthCtx struct {
+	OAuthSession       *omnisdk.OAuthSession `json:"-" yaml:"-"`
 	omnisdk.AuthConfig `yaml:",inline"`
 	SQLCfg             *SQLBackendCfg `json:"sqlDataSource" yaml:"sqlDataSource"`
 	Successor          *AuthCtx       `json:"successor" yaml:"successor"`
+}
+
+func (ac *AuthCtx) UsesInteractiveOAuth() bool {
+	return strings.EqualFold(ac.Type, "interactive") && (ac.AuthorizationURL != "" || ac.AuthorizationURLEnvVar != "")
 }
 
 func (ac *AuthCtx) GetSQLCfg() (SQLBackendCfg, bool) {
