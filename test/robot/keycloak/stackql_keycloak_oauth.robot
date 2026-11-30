@@ -17,3 +17,9 @@ Refresh Before The Next Query
 
 Reject A Callback With Incorrect State
     Reject Wrong Callback State
+
+Keycloak Workload Assertion Authorizes A Query
+    Check Keycloak Federation    ${False}
+
+Keycloak Workload Rejection Prevents The Query
+    Check Keycloak Federation    ${True}

@@ -141,6 +141,107 @@ source cicd/vol/vendor-secrets/foreign_to_stackql_user.sh
 stackql --auth '{"aws":{"type":"aws_assume_role","keyIDenvvar":"AWS_ACCESS_KEY_ID","credentialsenvvar":"AWS_SECRET_ACCESS_KEY","aws_role_arn":"'"${STACKQL_AUDIT_ROLE_ARN}"'"}}' shell
 ```
 
+## Native workload federation
+
+This configuration requires a StackQL build that includes Omni's workload federation support.
+Configure the cloud to trust your issuer and restrict it to the workload's subject and audience.
+
+For **Bitbucket Pipelines → AWS**, enable `oidc: true` on the pipeline step. Register the
+workspace issuer and audience in AWS IAM and allow the step's subject to assume the role.
+In that step, set `STACKQL_AWS_ROLE_ARN` to the role ARN and run:
+
+```sh
+stackql exec 'SELECT name FROM aws.s3.buckets;' --preview='{"unstable":true}' --auth='{
+  "aws": {
+    "federation": {
+      "source": "bitbucket",
+      "target": "aws",
+      "role_arn_env_var": "STACKQL_AWS_ROLE_ARN",
+      "region": "us-east-1"
+    }
+  }
+}'
+```
+
+StackQL passes the provider's federation config to Omni. Omni reads
+`BITBUCKET_STEP_OIDC_TOKEN`, exchanges it for temporary AWS credentials, and signs the API
+request. For GitHub use `source: github` with `audience` and `id-token: write`. For GitLab
+use `source: gitlab` with `token_env_var`. For Kubernetes use `source: kubernetes` with
+`token_file`. An issuer such as Keycloak can also supply an assertion via `source: keycloak`
+with its token URL and client credential environment selectors.
+
+[Bitbucket Pipelines OIDC setup](https://support.atlassian.com/bitbucket-cloud/docs/integrate-pipelines-with-resource-servers-using-oidc/)
+
+### GitHub Actions
+
+Give the job `permissions: {id-token: write}`. Configure the cloud to trust
+`https://token.actions.githubusercontent.com` and restrict the subject to your repository and
+branch or deployment environment. To run the AWS example above from the job, replace its
+`federation` block with this one. StackQL requests the assertion from the runner.
+
+```json
+{
+  "source": "github",
+  "audience": "sts.amazonaws.com",
+  "target": "aws",
+  "role_arn_env_var": "STACKQL_AWS_ROLE_ARN",
+  "region": "us-east-1"
+}
+```
+
+[GitHub OIDC setup for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+
+### Kubernetes
+
+Run StackQL in a Pod with a dedicated service account. Add a projected `serviceAccountToken`
+to a volume mounted at `/var/run/federation`. This example uses an AWS trust policy that accepts
+the cluster issuer, audience `sts.amazonaws.com`, and subject
+`system:serviceaccount:<namespace>:<service-account>`.
+
+```yaml
+volumes:
+  - name: federation
+    projected:
+      sources:
+        - serviceAccountToken:
+            audience: sts.amazonaws.com
+            expirationSeconds: 3600
+            path: token
+```
+
+Mount the volume in the StackQL container. In the AWS example above, set
+`"source": "kubernetes"` and add `"token_file": "/var/run/federation/token"`.
+Omni reads the current file when it needs to exchange an assertion. [Kubernetes token projection](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#serviceaccount-token-volume-projection)
+
+### Keycloak
+
+In your realm, create an OpenID Connect client with **Client authentication** and
+**Service accounts roles** enabled. Configure an audience mapper so the client access token
+carries the audience your cloud trusts. Set `KEYCLOAK_CLIENT_ID` and `KEYCLOAK_CLIENT_SECRET`
+in the StackQL process environment. For Google Cloud, create an OIDC workload identity pool
+provider for the realm and bind the mapped principal to the resource it can read.
+
+Pass this object to `--auth` and run a query such as
+`SELECT name FROM google.storage.buckets WHERE project = 'my-project';`. Substitute your realm
+endpoint, workload identity pool provider resource, and project.
+
+```json
+{
+  "google": {
+    "federation": {
+      "source": "keycloak",
+      "target": "gcp",
+      "issuer_token_url": "https://keycloak.example/realms/demo/protocol/openid-connect/token",
+      "issuer_client_id_env_var": "KEYCLOAK_CLIENT_ID",
+      "issuer_client_secret_env_var": "KEYCLOAK_CLIENT_SECRET",
+      "google_audience": "//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/demo/providers/keycloak"
+    }
+  }
+}
+```
+
+Set `google_service_account` if the workload should impersonate a service account. [Google Cloud federation setup](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-providers)
+
 ## OIDC from github
 
 GHA → cloud federation via each provider's official action; stackql then uses its standard auth types — **no federation-specific `--auth` string needed**.

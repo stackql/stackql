@@ -185,5 +185,11 @@ From the repository root, after building `build/stackql`, run
 robot --outputdir /tmp/stackql-keycloak test/robot/keycloak/stackql_keycloak_oauth.robot
 ```
 
+The same directory covers workload federation through the StackQL CLI. The mock suite tests
+GitHub, GitLab, Kubernetes, and Bitbucket assertions, checks the AWS STS, Google STS, and Entra
+requests, and verifies that rejected exchanges block the dependent query. The Keycloak suite
+also exercises a real workload issuer against a mocked Google STS endpoint. To run both suites,
+pass `test/robot/keycloak` to Robot.
+
 See the [StackQL OAuth walkthrough](../../docs/auth.md#interactive-oauth-authorization-code)
 for configuring a provider and signing in from the shell.
