@@ -2,6 +2,9 @@ package iqlerror_test
 
 import (
 	"bytes"
+	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -144,4 +147,67 @@ func TestHandlePanic_WritesMessageFormat(t *testing.T) {
 	if !strings.Contains(buf.String(), "format test") {
 		t.Errorf("HandlePanic wrote %q, expected it to contain 'format test'", buf.String())
 	}
+}
+
+const helperEnvVar = "IQLERROR_TEST_HELPER"
+
+// TestExitHelper is not a real test.  It is run in a subprocess by runExiting
+// so that the os.Exit(1) calls in the package can be observed.
+func TestExitHelper(t *testing.T) {
+	switch os.Getenv(helperEnvVar) {
+	case "":
+		t.Skip("only runs as a subprocess")
+	case "if_nil":
+		iqlerror.PrintErrorAndExitOneIfNil(nil, "nil subject")
+	case "with_message":
+		iqlerror.PrintErrorAndExitOneWithMessage("explicit message")
+	case "if_error":
+		iqlerror.PrintErrorAndExitOneIfError(errors.New("some failure"))
+	}
+}
+
+func runExiting(t *testing.T, mode string) (int, string) {
+	t.Helper()
+	//nolint:gosec // re-executing the test binary under test control
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExitHelper$")
+	cmd.Env = append(os.Environ(), helperEnvVar+"="+mode)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		return 0, stderr.String()
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("unexpected error running subprocess: %v", err)
+	}
+	return exitErr.ExitCode(), stderr.String()
+}
+
+func TestPrintErrorAndExitOne_Exits(t *testing.T) {
+	tests := []struct {
+		mode string
+		want string
+	}{
+		{"if_nil", "nil subject"},
+		{"with_message", "explicit message"},
+		{"if_error", "some failure"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.mode, func(t *testing.T) {
+			code, stderr := runExiting(t, tc.mode)
+			if code != 1 {
+				t.Errorf("exit code = %d, want 1", code)
+			}
+			if !strings.Contains(stderr, tc.want) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrintErrorAndExitOne_NoExit(t *testing.T) {
+	// Reaching the end of this test proves the process was not terminated.
+	iqlerror.PrintErrorAndExitOneIfNil("not nil", "unused")
+	iqlerror.PrintErrorAndExitOneIfError(nil)
 }
