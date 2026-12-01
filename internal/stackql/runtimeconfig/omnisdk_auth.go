@@ -11,6 +11,7 @@ func OmniAuth(authCtx *AuthCtx) *omnisdk.Auth {
 		return nil
 	}
 	auth := &omnisdk.Auth{
+		Federation:           authCtx.Federation,
 		TenancyOCID:          authCtx.OciTenancyOCID,
 		TenancyOCIDEnvVar:    authCtx.OciTenancyOCIDEnvVar,
 		UserOCID:             authCtx.OciUserOCID,

@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPCookieProcessor, build_opener, urlopen
 
-from ProviderSessionLibrary import ProviderSessionLibrary
+from FederationLibrary import FederationLibrary
 
 
 class LoginForm(HTMLParser):
@@ -22,7 +22,7 @@ class LoginForm(HTMLParser):
             self.action = dict(attrs).get("action")
 
 
-class KeycloakOAuthLibrary(ProviderSessionLibrary):
+class KeycloakOAuthLibrary(FederationLibrary):
     def start_keycloak_oauth(self, binary):
         self.container = None
         self.prepare_session_provider(binary)
@@ -35,6 +35,15 @@ class KeycloakOAuthLibrary(ProviderSessionLibrary):
                 "clientId": "stackql", "enabled": True, "protocol": "openid-connect",
                 "publicClient": True, "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                 "redirectUris": [self.redirect], "attributes": {"pkce.code.challenge.method": "S256"},
+            }, {
+                "clientId": "stackql-workload", "enabled": True, "protocol": "openid-connect",
+                "secret": "fixture-secret", "publicClient": False, "standardFlowEnabled": False,
+                "serviceAccountsEnabled": True,
+                "protocolMappers": [{
+                    "name": "workload audience", "protocol": "openid-connect",
+                    "protocolMapper": "oidc-audience-mapper",
+                    "config": {"included.client.audience": "stackql-workload", "access.token.claim": "true"},
+                }],
             }],
             "users": [{
                 "username": "stackql-test", "enabled": True, "firstName": "StackQL",
@@ -62,7 +71,9 @@ class KeycloakOAuthLibrary(ProviderSessionLibrary):
                 pass
             time.sleep(1)
         else:
-            raise AssertionError("Keycloak realm did not become ready")
+            logs = subprocess.run(["docker", "logs", self.container], capture_output=True, text=True, timeout=15)
+            raise AssertionError("Keycloak realm did not become ready\n" + logs.stdout + logs.stderr)
+        self.token_endpoint = metadata["token_endpoint"]
         self.auth = {"widgets": {
             "type": "interactive", "authorization_url_env_var": "STACKQL_TEST_AUTHORIZE",
             "token_url": metadata["token_endpoint"], "client_id_env_var": "STACKQL_TEST_CLIENT",
@@ -147,6 +158,9 @@ class KeycloakOAuthLibrary(ProviderSessionLibrary):
         _, output, errors = self.run_oauth_sql(
             "AUTH LOGIN widgets INTERACTIVE; SELECT preferred_username FROM widgets.things.widgets;", corrupt_state=True)
         assert "invalid or consumed OAuth login state" in errors and "stackql-test" not in output, (output, errors)
+
+    def check_keycloak_federation(self, reject):
+        self.check_federation("keycloak", "gcp", reject, token_endpoint=self.token_endpoint)
 
     def stop_keycloak_oauth(self):
         try:

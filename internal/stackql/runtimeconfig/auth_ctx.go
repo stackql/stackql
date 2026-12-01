@@ -44,6 +44,10 @@ func (ac *AuthCtx) Clone() *AuthCtx {
 		return nil
 	}
 	cloned := *ac
+	if ac.Federation != nil {
+		federation := *ac.Federation
+		cloned.Federation = &federation
+	}
 	cloned.Scopes = append([]string(nil), ac.Scopes...)
 	cloned.Values = make(url.Values, len(ac.Values))
 	for key, values := range ac.Values {
