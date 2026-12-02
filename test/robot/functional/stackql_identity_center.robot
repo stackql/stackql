@@ -72,3 +72,10 @@ Fresh Processes Refresh And Reuse The Updated Login
     Identity Center SQL    SELECT id FROM awsfixture.ec2.instances WHERE region = 'ap-southeast-2';
     Identity Center SQL    SELECT id FROM awsfixture.ec2.instances WHERE region = 'ap-southeast-2';
     Identity Center Calls    register    authorize    poll    portal:123456789012:Viewer:FIXTURE_ACCESS    ec2:FIXTURE_KEY1    refresh    portal:123456789012:Viewer:FIXTURE_REFRESHED_ACCESS    ec2:FIXTURE_KEY2    portal:123456789012:Viewer:FIXTURE_REFRESHED_ACCESS    ec2:FIXTURE_KEY3
+
+Opt In Opens The Browser And Prints The Verification Prompt
+    Enable Mock Default Browser
+    ${output}=    Identity Center SQL    AUTH LOGIN awsfixture INTERACTIVE; SELECT id FROM awsfixture.ec2.instances WHERE region = 'ap-southeast-2';
+    Should Contain    ${output}    https://example.awsapps.com/verify
+    Should Contain    ${output}    TEST-CODE
+    Default Browser Received Verification Url

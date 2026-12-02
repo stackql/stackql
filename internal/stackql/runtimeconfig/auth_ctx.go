@@ -21,6 +21,7 @@ func (as AuthContexts) Clone() AuthContexts {
 }
 
 type AuthCtx struct {
+	OpenBrowser        bool                   `json:"open_browser,omitempty" yaml:"open_browser,omitempty"`
 	AWSSSOSession      *omnisdk.AWSSSOSession `json:"-" yaml:"-"`
 	OAuthSession       *omnisdk.OAuthSession  `json:"-" yaml:"-"`
 	omnisdk.AuthConfig `yaml:",inline"`

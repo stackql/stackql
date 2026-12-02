@@ -132,6 +132,20 @@ sso_start_url = https://example.awsapps.com/start
             data = files[0].read_text()
             assert "FIXTURE_SECRET" not in data and "FIXTURE_SESSION" not in data
 
+    def enable_mock_default_browser(self):
+        launcher = {"darwin": "open", "linux": "xdg-open"}.get(sys.platform)
+        if launcher is None:
+            raise SkipExecution("Mock browser launcher requires macOS or Linux")
+        self.browser_log = self.root / "browser-url"
+        command = self.root / launcher
+        command.write_text('#!/bin/sh\nprintf "%s\\n" "$1" > "$STACKQL_TEST_BROWSER_LOG"\n')
+        command.chmod(0o700)
+        self.env["STACKQL_TEST_BROWSER_LOG"] = str(self.browser_log)
+        self.auth["open_browser"] = True
+
+    def default_browser_received_verification_url(self):
+        assert self.browser_log.read_text().strip() == "https://example.awsapps.com/verify"
+
     def stop_identity_center(self):
         if hasattr(self, "server"):
             self.server.shutdown()
