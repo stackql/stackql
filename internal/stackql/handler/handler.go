@@ -605,6 +605,10 @@ func (hc *standardHandlerContext) setAuthContextAtPath(path string, rhs interfac
 	if err = decodeSessionObject(fields, &updated); err != nil {
 		return err
 	}
+	if len(parts) == 2 && parts[1] == "aws_profile" {
+		// Omni checks that the new profile uses the same Identity Center session.
+		updated.AWSSSOSession = candidate.AWSSSOSession
+	}
 	if scope == "local" {
 		hc.authContexts = hc.authContexts.Clone()
 	}

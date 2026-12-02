@@ -26,6 +26,11 @@ func OmniAuth(authCtx *AuthCtx) *omnisdk.Auth {
 		PassphraseEnvVar:     authCtx.OciPassphraseEnvVar,
 		ConfigFilePath:       authCtx.OciConfigFilePath,
 		Profile:              authCtx.OciProfile,
+		AWSIdentityCenter:    authCtx.AWSIdentityCenter,
+		AWSSSOSession:        authCtx.AWSSSOSession,
+		AzureDeviceCode:      authCtx.AzureDeviceCode,
+		Tenant:               authCtx.AzureTenant,
+		TenantEnvVar:         authCtx.AzureTenantEnvVar,
 
 		Type:           authCtx.Type,
 		ValuePrefix:    authCtx.ValuePrefix,
@@ -36,6 +41,9 @@ func OmniAuth(authCtx *AuthCtx) *omnisdk.Auth {
 		Password:       authCtx.Password,
 		UsernameEnvVar: authCtx.EnvVarUsername,
 		PasswordEnvVar: authCtx.EnvVarPassword,
+	}
+	if authCtx.AWSProfile != "" {
+		auth.Profile = authCtx.AWSProfile
 	}
 	if strings.EqualFold(authCtx.Type, "basic") && auth.ValuePrefix == "" {
 		// Preserve the CLI's established Basic scheme spelling.

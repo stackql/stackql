@@ -49,7 +49,7 @@ Common commands (run from repo root):
 
 - Fork-and-pull for external contributors; public contributions, issues, and comments are welcome.
 - PR title doubles as the squash-merge commit subject (see recent `main` history for the prevailing style: short hyphenated slug, optional `(#NNN)` appended on merge).
-- Keep PRs focused; include a brief summary and a test plan (robot scenario added/modified, or a justification when not applicable).
+- Keep PRs focused; please see the [informal convention document](/docs/developer/expected_commit_message.md).
 - All required checks (build, lint, robot) must be green before merge.
 
 ## Security & Configuration Tips

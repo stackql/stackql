@@ -21,14 +21,22 @@ func (as AuthContexts) Clone() AuthContexts {
 }
 
 type AuthCtx struct {
-	OAuthSession       *omnisdk.OAuthSession `json:"-" yaml:"-"`
+	AWSSSOSession      *omnisdk.AWSSSOSession `json:"-" yaml:"-"`
+	OAuthSession       *omnisdk.OAuthSession  `json:"-" yaml:"-"`
 	omnisdk.AuthConfig `yaml:",inline"`
 	SQLCfg             *SQLBackendCfg `json:"sqlDataSource" yaml:"sqlDataSource"`
 	Successor          *AuthCtx       `json:"successor" yaml:"successor"`
 }
 
+const (
+	AuthAWSIdentityCenter = "aws_identity_center"
+	AuthAzureDeviceCode   = "azure_device_code"
+	AuthGoogleSSO         = "google_sso"
+)
+
 func (ac *AuthCtx) UsesInteractiveOAuth() bool {
-	return strings.EqualFold(ac.Type, "interactive") && (ac.AuthorizationURL != "" || ac.AuthorizationURLEnvVar != "")
+	return strings.EqualFold(ac.Type, AuthGoogleSSO) ||
+		strings.EqualFold(ac.Type, "interactive") && (ac.AuthorizationURL != "" || ac.AuthorizationURLEnvVar != "")
 }
 
 func (ac *AuthCtx) GetSQLCfg() (SQLBackendCfg, bool) {
@@ -44,6 +52,14 @@ func (ac *AuthCtx) Clone() *AuthCtx {
 		return nil
 	}
 	cloned := *ac
+	if ac.AWSIdentityCenter != nil {
+		config := *ac.AWSIdentityCenter
+		cloned.AWSIdentityCenter = &config
+	}
+	if ac.AzureDeviceCode != nil {
+		config := *ac.AzureDeviceCode
+		cloned.AzureDeviceCode = &config
+	}
 	if ac.Federation != nil {
 		federation := *ac.Federation
 		cloned.Federation = &federation
