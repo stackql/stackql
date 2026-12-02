@@ -181,7 +181,9 @@ flow and signs requests with the temporary role credentials. The AWS CLI is opti
    ```
 
    Open the verification URL printed by StackQL, enter the displayed code, and approve
-   the request in the browser. Return to StackQL after the browser confirms sign-in.
+   the request in the browser. Add `"open_browser": true` to the AWS auth object to
+   launch the default browser automatically. StackQL still prints the URL and code.
+   Return to StackQL after the browser confirms sign-in.
 
 4. List VPCs with a read-only query. Set the query region to the region containing
    your VPCs. The query region is independent of `sso_region`.

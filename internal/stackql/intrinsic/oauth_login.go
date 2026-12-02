@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -113,6 +115,9 @@ func interactiveDeviceLogin(ctx queryContext, auth *dto.AuthCtx) error {
 		if err = writeDevicePrompt(ctx, prompt); err != nil {
 			return err
 		}
+		if auth.OpenBrowser && openDeviceLoginBrowser(prompt.VerificationURI) != nil {
+			_, _ = fmt.Fprintln(authPromptWriter(ctx), "Could not start the default browser. Open the URL above to continue.")
+		}
 		auth.AWSSSOSession, err = login.Complete(deadline)
 		return err
 	}
@@ -143,4 +148,24 @@ func sessionAuth(ctx queryContext, auth *dto.AuthCtx) *omnisdk.Auth {
 		}
 	}
 	return config
+}
+
+// openDeviceLoginBrowser starts the platform launcher without waiting for the browser to exit.
+func openDeviceLoginBrowser(address string) error {
+	var command *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		command = exec.Command("open", address)
+	case "linux", "freebsd", "netbsd", "openbsd", "dragonfly":
+		command = exec.Command("xdg-open", address)
+	case "windows":
+		command = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", address)
+	default:
+		return errors.New("opening the default browser is unsupported on this platform")
+	}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	go func() { _ = command.Wait() }()
+	return nil
 }
