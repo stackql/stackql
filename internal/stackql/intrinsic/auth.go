@@ -19,7 +19,9 @@ func authFunc(ctx queryContext, node *sqlparser.Auth) func() internaldto.Executo
 			return internaldto.NewExecutorOutput(nil, nil, nil, nil, err)
 		}
 		previousSession := configured.OAuthSession
+		previousAWS := configured.AWSSSOSession
 		candidate := configured.Clone()
+		candidate.OAuthSession, candidate.AWSSSOSession = nil, nil
 		configureAuthCandidate(candidate, node)
 		if err = authenticateCandidate(ctx, node.Provider, candidate); err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
@@ -29,6 +31,9 @@ func authFunc(ctx queryContext, node *sqlparser.Auth) func() internaldto.Executo
 			host.ReplaceAuthContext(node.Provider, candidate)
 		} else {
 			*configured = *candidate
+		}
+		if previousAWS != nil {
+			previousAWS.Close()
 		}
 		if previousSession != nil {
 			previousSession.Close()
@@ -44,6 +49,12 @@ func configureAuthCandidate(candidate *dto.AuthCtx, node *sqlparser.Auth) {
 	if node.KeyEnvVar != "" {
 		candidate.KeyEnvVar = node.KeyEnvVar
 	}
+	if node.Type == "" || strings.EqualFold(node.Type, dto.AuthInteractiveStr) {
+		switch strings.ToLower(candidate.Type) {
+		case dto.AuthAWSIdentityCenter, dto.AuthAzureDeviceCode, dto.AuthGoogleSSO:
+			return
+		}
+	}
 	candidate.Type = strings.ToLower(node.Type)
 	if candidate.Type != "" {
 		return
@@ -55,6 +66,10 @@ func configureAuthCandidate(candidate *dto.AuthCtx, node *sqlparser.Auth) {
 }
 
 func authenticateCandidate(ctx queryContext, provider string, candidate *dto.AuthCtx) error {
+	switch strings.ToLower(candidate.Type) {
+	case dto.AuthAWSIdentityCenter, dto.AuthAzureDeviceCode:
+		return interactiveDeviceLogin(ctx, candidate)
+	}
 	if candidate.UsesInteractiveOAuth() {
 		return interactiveOAuthLogin(ctx, candidate)
 	}
@@ -62,7 +77,6 @@ func authenticateCandidate(ctx queryContext, provider string, candidate *dto.Aut
 	if err := credential.Check(); err != nil {
 		return err
 	}
-	candidate.OAuthSession = nil
 	if principal, err := credential.Principal(); err == nil {
 		candidate.ID = principal
 	}
@@ -77,10 +91,17 @@ func authRevokeFunc(ctx queryContext, node *sqlparser.AuthRevoke) func() interna
 		}
 		deadline, cancel := context.WithTimeout(executionContext(ctx), time.Minute)
 		defer cancel()
-		if configured.OAuthSession != nil {
+		switch {
+		case strings.EqualFold(configured.Type, dto.AuthAWSIdentityCenter):
+			err = sessionAuth(ctx, configured).RevokeAWSSSO(deadline)
+			if err == nil && configured.AWSSSOSession != nil {
+				configured.AWSSSOSession.Close()
+				configured.AWSSSOSession = nil
+			}
+		case configured.OAuthSession != nil:
 			configured.OAuthSession.Close()
 			configured.OAuthSession = nil
-		} else {
+		default:
 			err = omnisdk.NewCredential(node.Provider, *dto.OmniAuth(configured)).Revoke(deadline)
 		}
 		if err == nil {

@@ -19,9 +19,9 @@ The short of things is that for basic build and unit testing, these are needed:
 
 Then, each of these should be run from the repository root:
 
-    - Get required `go` libs: `go get ./...`.
-    - Run unit tests: `python cicd/python/build.py --test`.
-    - Build the application: `python cicd/python/build.py --build` (this will generate an executable at `./build/stackql`).
+- Get required `go` libs: `go get ./...`.
+- Run unit tests: `python cicd/python/build.py --test`.
+- Build the application: `python cicd/python/build.py --build` (this will generate an executable at `./build/stackql`).  If you want to include decent versioning then `patchVersion=282 && source ./cicd/version.txt && BUILDMAJORVERSION="$MajorVersion" BUILDMINORVERSION="$MinorVersion" BUILDPATCHVERSION="$patchVersion" BUILDCOMMITSHA="$(git rev-parse HEAD)" python ./cicd/python/build.py --build`.  You can check with `./build/stackql --version`.
 
 
 For serious development, simulated integration tests are essential.  So, there are more dependencies:

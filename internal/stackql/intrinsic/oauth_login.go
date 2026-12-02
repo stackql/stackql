@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -36,7 +38,7 @@ func interactiveOAuthLogin(ctx queryContext, auth *dto.AuthCtx) error {
 		return errors.New("OAuth redirect URI must be an HTTP loopback address with an explicit port and callback path")
 	}
 	login, address, err := (omnisdk.Auth{
-		TokenURL: auth.GetTokenURL(), Scopes: auth.Scopes,
+		Type: auth.Type, TokenURL: auth.GetTokenURL(), Scopes: auth.Scopes,
 		ClientID: auth.ClientID, ClientIDEnvVar: auth.ClientIDEnvVar,
 		ClientSecret: auth.ClientSecret, ClientSecretEnvVar: auth.ClientSecretEnvVar,
 		AuthorizationURL: auth.AuthorizationURL, AuthorizationURLEnvVar: auth.AuthorizationURLEnvVar,
@@ -50,10 +52,7 @@ func interactiveOAuthLogin(ctx queryContext, auth *dto.AuthCtx) error {
 		return fmt.Errorf("start OAuth callback listener: %w", err)
 	}
 	defer listener.Close()
-	writer := io.Writer(os.Stderr)
-	if output, ok := ctx.(interface{ GetOutErrFile() io.Writer }); ok && output.GetOutErrFile() != nil {
-		writer = output.GetOutErrFile()
-	}
+	writer := authPromptWriter(ctx)
 	if _, err = fmt.Fprintf(writer, "Open this URL to sign in: %s\n", address); err != nil {
 		return err
 	}
@@ -94,4 +93,54 @@ func interactiveOAuthLogin(ctx queryContext, auth *dto.AuthCtx) error {
 	case <-deadline.Done():
 		return deadline.Err()
 	}
+}
+
+func authPromptWriter(ctx queryContext) io.Writer {
+	if output, ok := ctx.(interface{ GetOutErrFile() io.Writer }); ok && output.GetOutErrFile() != nil {
+		return output.GetOutErrFile()
+	}
+	return os.Stderr
+}
+
+func interactiveDeviceLogin(ctx queryContext, auth *dto.AuthCtx) error {
+	deadline := executionContext(ctx)
+	config := sessionAuth(ctx, auth)
+	if strings.EqualFold(auth.Type, dto.AuthAWSIdentityCenter) {
+		login, prompt, err := config.BeginAWSDeviceLogin(deadline)
+		if err != nil {
+			return err
+		}
+		if err = writeDevicePrompt(ctx, prompt); err != nil {
+			return err
+		}
+		auth.AWSSSOSession, err = login.Complete(deadline)
+		return err
+	}
+	config.ClientID, config.ClientIDEnvVar = auth.ClientID, auth.ClientIDEnvVar
+	config.TokenURLEnvVar, config.ScopesEnvVar = auth.TokenURLEnvVar, auth.ScopesEnvVar
+	login, prompt, err := config.BeginAzureDeviceLogin(deadline)
+	if err != nil {
+		return err
+	}
+	if err = writeDevicePrompt(ctx, prompt); err != nil {
+		return err
+	}
+	auth.OAuthSession, err = login.Complete(deadline)
+	return err
+}
+
+func writeDevicePrompt(ctx queryContext, prompt omnisdk.DevicePrompt) error {
+	_, err := fmt.Fprintf(authPromptWriter(ctx), "Open this URL to sign in: %s\nEnter code: %s\n",
+		prompt.VerificationURI, prompt.UserCode)
+	return err
+}
+
+func sessionAuth(ctx queryContext, auth *dto.AuthCtx) *omnisdk.Auth {
+	config := dto.OmniAuth(auth)
+	if strings.EqualFold(auth.Type, dto.AuthAWSIdentityCenter) {
+		if root := ctx.GetRuntimeContext().ApplicationFilesRootPath; root != "" {
+			config.AWSSSOCacheDir = filepath.Join(root, "aws-sso")
+		}
+	}
+	return config
 }

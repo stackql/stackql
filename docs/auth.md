@@ -141,6 +141,72 @@ source cicd/vol/vendor-secrets/foreign_to_stackql_user.sh
 stackql --auth '{"aws":{"type":"aws_assume_role","keyIDenvvar":"AWS_ACCESS_KEY_ID","credentialsenvvar":"AWS_SECRET_ACCESS_KEY","aws_role_arn":"'"${STACKQL_AUDIT_ROLE_ARN}"'"}}' shell
 ```
 
+## AWS IAM Identity Center walkthrough
+
+Use a StackQL build with native Identity Center support and an AWS permission set that
+allows `ec2:DescribeVpcs` in the account you want to query. StackQL handles the device
+flow and signs requests with the temporary role credentials. The AWS CLI is optional.
+
+1. Configure a named profile in `~/.aws/config` or the file selected by
+   `AWS_CONFIG_FILE`. Replace the example account, permission set role, portal URL, and
+   Identity Center region with the values provided by your AWS administrator.
+
+   ```ini
+   [profile engineering]
+   sso_session = company
+   sso_account_id = 123456789012
+   sso_role_name = ReadOnlyAccess
+   [sso-session company]
+   sso_start_url = https://example.awsapps.com/start
+   sso_region = us-east-1
+   sso_registration_scopes = sso:account:access
+   ```
+
+2. Start StackQL with the profile selection. Clearing shell credentials for this command
+   lets the shared-config profile supply the credentials. Use a profile name with no static
+   keys in the shared credentials file and no `credential_process`.
+
+   ```sh
+   env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+     stackql shell --preview='{"unstable":true}' \
+     --auth='{"aws":{"type":"aws_identity_center","aws_profile":"engineering"}}'
+   ```
+
+3. If the AWS provider is missing, install it from the StackQL registry. Start the login
+   in the same shell.
+
+   ```sql
+   REGISTRY PULL aws v26.08.00444;
+   AUTH LOGIN aws INTERACTIVE;
+   ```
+
+   Open the verification URL printed by StackQL, enter the displayed code, and approve
+   the request in the browser. Return to StackQL after the browser confirms sign-in.
+
+4. List VPCs with a read-only query. Set the query region to the region containing
+   your VPCs. The query region is independent of `sso_region`.
+
+   ```sql
+   SELECT VpcId
+   FROM stackql_unstable_aws.ec2.vpcs
+   WHERE region = 'ap-southeast-2';
+   ```
+
+   StackQL saves the login in the private `aws-sso` directory under `--approot`.
+   With the same app root and AWS configuration, a new shell can reuse or refresh
+   the login automatically. Keep the app root on a private local filesystem.
+   If a second profile
+   references the same `sso_session`, select it with
+   `SET "$.auth.aws.aws_profile" = 'another-profile';` and rerun the query. A profile
+   referencing a different SSO session needs its own `AUTH LOGIN`.
+
+5. Run `AUTH REVOKE aws;` to delete the saved StackQL login. Trying the query again
+   returns a sign-in-required error. The next login may reuse your browser's AWS session.
+
+The [Identity Center Robot suite](../test/robot/functional/stackql_identity_center.robot)
+runs without the AWS CLI and verifies the login prompts, account and role selection,
+credential reuse and refresh, and SigV4 requests.
+
 ## Native workload federation
 
 This configuration requires a StackQL build that includes Omni's workload federation support.

@@ -277,3 +277,10 @@ func TestIsLongRunningIaC(t *testing.T) {
 		}
 	}
 }
+
+func TestPruningApplyRequiresDeleteApproval(t *testing.T) {
+	query := "INSERT INTO stackql_preview.iac.run (collection, resources, prune) VALUES ('cohort', '[]', 1)"
+	if got := policy.ClassifyQuery(query); got != policy.QueryClassMutationDelete {
+		t.Fatalf("pruning apply class = %v, want delete", got)
+	}
+}

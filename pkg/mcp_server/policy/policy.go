@@ -81,10 +81,19 @@ func classPrivilege(class QueryClass) int {
 // that StackQL's parser does not currently support.
 func classifyStatement(trimmed string) QueryClass {
 	if node, err := sqlparser.Parse(trimmed); err == nil {
-		switch node.(type) {
+		switch stmt := node.(type) {
 		case sqlparser.SelectStatement:
 			return classifyReadAST(node, nil)
-		case *sqlparser.Insert, *sqlparser.Update:
+		case *sqlparser.Insert:
+			if strings.EqualFold(stmt.Table.Name.GetRawVal(), "run") {
+				for _, column := range stmt.Columns {
+					if strings.EqualFold(column.GetRawVal(), "prune") {
+						return QueryClassMutationDelete
+					}
+				}
+			}
+			return QueryClassMutationCreate
+		case *sqlparser.Update:
 			return QueryClassMutationCreate
 		case *sqlparser.Delete:
 			return QueryClassMutationDelete
