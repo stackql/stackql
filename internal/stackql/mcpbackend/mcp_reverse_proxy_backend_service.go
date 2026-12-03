@@ -154,23 +154,23 @@ func (b *stackqlMCPReverseProxyService) query(ctx context.Context, query string,
 		masterData := map[string]any{}
 		for i, v := range columnTypes {
 			if z, ok := (scanArgs[i]).(*sql.NullBool); ok {
-				masterData[v.Name()] = z.Bool
+				masterData[v.Name()] = nullableValue(z.Valid, z.Bool)
 				continue
 			}
 			if z, ok := (scanArgs[i]).(*sql.NullString); ok {
-				masterData[v.Name()] = z.String
+				masterData[v.Name()] = nullableValue(z.Valid, z.String)
 				continue
 			}
 			if z, ok := (scanArgs[i]).(*sql.NullInt64); ok {
-				masterData[v.Name()] = z.Int64
+				masterData[v.Name()] = nullableValue(z.Valid, z.Int64)
 				continue
 			}
 			if z, ok := (scanArgs[i]).(*sql.NullFloat64); ok {
-				masterData[v.Name()] = z.Float64
+				masterData[v.Name()] = nullableValue(z.Valid, z.Float64)
 				continue
 			}
 			if z, ok := (scanArgs[i]).(*sql.NullInt32); ok {
-				masterData[v.Name()] = z.Int32
+				masterData[v.Name()] = nullableValue(z.Valid, z.Int32)
 				continue
 			}
 			masterData[v.Name()] = scanArgs[i]
@@ -182,6 +182,15 @@ func (b *stackqlMCPReverseProxyService) query(ctx context.Context, query string,
 		return nil, iterErr
 	}
 	return finalRows, nil
+}
+
+// nullableValue maps SQL NULL to nil so it serialises as JSON null rather
+// than the scanned type's zero value.
+func nullableValue(valid bool, v any) any {
+	if !valid {
+		return nil
+	}
+	return v
 }
 
 // RunQueryJSON returns rows only: this backend reaches the engine over the

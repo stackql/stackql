@@ -119,6 +119,18 @@ func TestRender_InvalidNullableRendersAsEmpty(t *testing.T) {
 	}
 }
 
+// Issue #951: nil values (SQL NULL from the reverse_proxy backend) render as
+// empty cells, not "<nil>".
+func TestRender_NilRendersAsEmpty(t *testing.T) {
+	rows := []map[string]any{{"s": nil}}
+	if got := render.RenderTable(rows); strings.Contains(got, "<nil>") || !strings.Contains(got, "|  |") {
+		t.Errorf("expected empty cell for nil, got %q", got)
+	}
+	if got := render.RenderKV("Sample", rows); strings.Contains(got, "<nil>") || !strings.Contains(got, "s: \n") {
+		t.Errorf("expected empty value for nil, got %q", got)
+	}
+}
+
 func TestIsLegalFormat(t *testing.T) {
 	for _, legal := range []string{"", render.FormatMarkdown, render.FormatJSON} {
 		if !render.IsLegalFormat(legal) {
