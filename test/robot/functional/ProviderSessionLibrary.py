@@ -22,7 +22,7 @@ class ProviderSessionLibrary:
         self.aws_calls = []
         self.view_calls = []
         self.iac_calls = []
-        self.iac_widget = None
+        self.iac_widgets = {}
         self.concurrent_gate = None
         self.env = os.environ.copy()
         if os.name != "nt":
@@ -36,7 +36,9 @@ class ProviderSessionLibrary:
             def do_GET(self):
                 if urlparse(self.path).path == "/iac-widget":
                     owner.iac_calls.append("read")
-                    self.iac_response([owner.iac_widget] if owner.iac_widget else [])
+                    identity = parse_qs(urlparse(self.path).query).get("id", [""])[0]
+                    widget = owner.iac_widgets.get(identity)
+                    self.iac_response([widget] if widget else [])
                     return
                 token = self.headers.get("Authorization", "")
                 if urlparse(self.path).path == "/buckets":
@@ -100,8 +102,10 @@ class ProviderSessionLibrary:
                 if urlparse(self.path).path == "/iac-widget":
                     owner.iac_calls.append("create")
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-                    owner.iac_widget = {**body, "id": "iac-widget-1"}
-                    self.iac_response(owner.iac_widget)
+                    identity = f"iac-widget-{owner.iac_calls.count('create')}"
+                    widget = {**body, "id": identity}
+                    owner.iac_widgets[identity] = widget
+                    self.iac_response(widget)
                     return
                 if urlparse(self.path).path != "/resource":
                     self.send_error(404)
@@ -115,6 +119,18 @@ class ProviderSessionLibrary:
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+
+            def do_DELETE(self):
+                url = urlparse(self.path)
+                if url.path != "/iac-widget":
+                    self.send_error(404)
+                    return
+                identity = parse_qs(url.query).get("id", [""])[0]
+                if owner.iac_widgets.pop(identity, None) is None:
+                    self.send_error(404)
+                    return
+                owner.iac_calls.append("delete")
+                self.iac_response({"id": identity})
 
         self.server = ThreadingHTTPServer(("0.0.0.0" if execution_platform == "docker" else "127.0.0.1", 0), API)
         self.worker = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -765,22 +781,37 @@ esac
             "get": {"operationId": "read_iac_widget",
                     "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": media({"type": "array", "items": widget})}},
+            "delete": {"operationId": "delete_iac_widget",
+                       "parameters": [{"name": "id", "in": "query", "required": True, "schema": {"type": "string"}}],
+                       "responses": {"200": media(widget)}},
             "post": {"operationId": "create_iac_widget", "requestBody": media(widget),
                      "responses": {"200": media(widget)}},
         }
         resource = "iac_widget"
-        methods = {"find": "get", "create": "post"}
+        methods = {"find": "get", "create": "post", "remove": "delete"}
         prefix = "#/components/x-stackQL-resources/" + resource + "/methods/"
         doc["components"]["x-stackQL-resources"][resource] = {
             "id": "widgets.things." + resource, "name": resource,
             "methods": {name: {"operation": {"$ref": "#/paths/~1iac-widget/" + verb},
                                "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}
                         for name, verb in methods.items()},
-            "sqlVerbs": {"select": [{"$ref": prefix + "find"}], "insert": [{"$ref": prefix + "create"}]},
+            "sqlVerbs": {"select": [{"$ref": prefix + "find"}], "insert": [{"$ref": prefix + "create"}],
+                         "delete": [{"$ref": prefix + "remove"}]},
         }
         path.write_text(json.dumps(doc))
         self.env["ROBOT_IAC_FIXTURE_TOKEN"] = "iac-fixture-token"
         return ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_IAC_FIXTURE_TOKEN"}})]
+
+    def iac_insert_prunes_omitted_resources(self, expand, shrink):
+        auth = self.install_iac_widget_fixture()
+        self.iac_calls.clear()
+        self.iac_widgets.clear()
+        self.run_sql(expand, [], auth)
+        assert sorted(widget["color"] for widget in self.iac_widgets.values()) == ["drop", "keep"]
+        result = json.loads(self.run_sql(shrink, [], auth).stdout)
+        assert {row["status"] for row in result} == {"applied", "destroyed"}, result
+        assert self.iac_calls.count("delete") == 1, self.iac_calls
+        assert [widget["color"] for widget in self.iac_widgets.values()] == ["keep"]
 
     def iac_plan_select_insert_round_trip(self, preview_sql, apply_sql, describe_sql, methods_sql):
         auth = self.install_iac_widget_fixture()

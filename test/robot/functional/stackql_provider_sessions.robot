@@ -115,3 +115,8 @@ Recover Verified Absent Create Without Provider Calls
 
 Provider View Declared Bare Inputs Override Placeholder Defaults
     Provider View Declared Inputs Override Placeholders
+
+IaC Insert Prunes Omitted Resources
+    ${expand} =    Set Variable    INSERT INTO stackql_preview.iac.run (collection, resources) VALUES ('robot-prune', '[{"key":"keep","provider":"widgets","address":"things.iac_widget","identity":"id","addressed_by":"id","desired":{"color":"keep"}},{"key":"drop","provider":"widgets","address":"things.iac_widget","identity":"id","addressed_by":"id","desired":{"color":"drop"}}]');
+    ${shrink} =    Set Variable    INSERT INTO stackql_preview.iac.run (collection, resources, prune) VALUES ('robot-prune', '[{"key":"keep","provider":"widgets","address":"things.iac_widget","identity":"id","addressed_by":"id","desired":{"color":"keep"}}]', 1) RETURNING status;
+    IaC Insert Prunes Omitted Resources    ${expand}    ${shrink}

@@ -66,6 +66,15 @@ func convergeFunc(
 	handle := popPredicate(params, blueprintPredicate)
 	spec := popPredicate(params, resourcesPredicate)
 	file := popPredicate(params, resourcesFilePredicate)
+	prune, pruneErr := iacPruneOption(params)
+	if pruneErr != nil {
+		return nil, pruneErr
+	}
+	if prune {
+		if accessErr := checkHost(ctx, "host/iac/"+destroyRelation, "execute"); accessErr != nil {
+			return nil, accessErr
+		}
+	}
 	if countSupplied(handle, spec, file) != 1 {
 		return nil, fmt.Errorf(
 			"relation '%s' needs exactly one of '%s', '%s' or '%s'; "+
@@ -85,7 +94,7 @@ func convergeFunc(
 		if argsErr != nil {
 			return internaldto.NewErroneousExecutorOutput(argsErr)
 		}
-		args.Inputs, args.Environment = inputs, environment
+		args.Inputs, args.Environment, args.IACPrune = inputs, environment, prune
 		plan, planErr := omnisdk.Prepare(registryRoot(ctx), omnisdk.DesiredState(resources), ledger, args)
 		if planErr != nil {
 			return internaldto.NewErroneousExecutorOutput(planErr)
