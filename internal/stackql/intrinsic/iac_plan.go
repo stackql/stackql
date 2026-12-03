@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
@@ -13,7 +14,7 @@ import (
 func iacPlanColumns() []column {
 	return []column{
 		{name: "resource_key", dataType: "string", description: "resource key within the collection"},
-		{name: "action", dataType: "string", description: "create, update, replace, no-op or unknown"},
+		{name: "action", dataType: "string", description: "create, update, replace, delete, no-op or unknown"},
 		{name: "reason", dataType: "string", description: "why the action was selected"},
 		{name: "depends_on", dataType: "string", description: "JSON array of dependency keys"},
 		{name: "change_set", dataType: "string", description: "versioned JSON accepted by INSERT INTO iac.plan"},
@@ -60,6 +61,10 @@ func iacPlanSelect(ctx queryContext, node *sqlparser.Select) func() internaldto.
 		return refuse(ledgerErr)
 	}
 	spec := popPredicate(params, resourcesPredicate)
+	prune, pruneErr := iacPruneOption(params)
+	if pruneErr != nil {
+		return refuse(pruneErr)
+	}
 	if spec == "" {
 		return refuse(errors.New("iac.plan SELECT requires the resources parameter"))
 	}
@@ -72,6 +77,7 @@ func iacPlanSelect(ctx queryContext, node *sqlparser.Select) func() internaldto.
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
+		args.IACPrune = prune
 		preview := iacPreviewPlan(func(execution context.Context) (omnisdk.ChangeSet, error) {
 			return omnisdk.Preview(execution, registryRoot(ctx), omnisdk.DesiredState(resources), wal, args)
 		})
@@ -94,6 +100,11 @@ func iacPlanInsert(
 	var set omnisdk.ChangeSet
 	if err := json.Unmarshal([]byte(raw), &set); err != nil {
 		return nil, err
+	}
+	if set.Prune {
+		if err := checkHost(ctx, "host/iac/"+destroyRelation, "execute"); err != nil {
+			return nil, err
+		}
 	}
 	return func() internaldto.ExecutorOutput {
 		resources, err := specResources(string(set.Desired))
@@ -122,4 +133,15 @@ func iacPlanArgs(
 	args, err := previewArgs(ctx, convergeCloud(resources), params)
 	args.Inputs, args.Environment = inputs, environment
 	return args, err
+}
+
+func iacPruneOption(params map[string]string) (bool, error) {
+	switch value := popPredicate(params, "prune"); value {
+	case "", "0":
+		return false, nil
+	case "1":
+		return true, nil
+	default:
+		return false, fmt.Errorf("IaC prune must be 0 or 1, got %q", value)
+	}
 }

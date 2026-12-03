@@ -79,3 +79,20 @@ the returned diagnostics; do not switch collection names or erase state to bypas
 That failure reported both resources compensated and no outstanding resources. The local ledger
 contains tombstones for both keys. Verify the old IDs are absent in AWS before starting the create
 step again with the fixed binary. Do not delete the ledger or its old journals.
+
+## Shrink a collection
+
+Pass the complete desired state and opt into pruning. The ledger supplies the
+identity of each omitted resource. StackQL converges the retained resources
+first and then deletes omitted resources in dependency order.
+
+```sql
+INSERT INTO stackql_preview.iac.run (resources_file, collection, state, region, prune)
+VALUES ('smaller-collection.json', 'workshop', 'workshop-state', 'ap-southeast-2', 1);
+```
+
+To review exact deletions first, query `stackql_preview.iac.plan` with
+`prune = 1` and apply the returned change set through
+`INSERT INTO stackql_preview.iac.plan`. Omit `prune` to keep existing resources
+that are missing from the declaration. Use explicit destroy to remove an entire
+collection.
