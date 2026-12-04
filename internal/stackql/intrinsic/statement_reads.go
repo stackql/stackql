@@ -21,6 +21,9 @@ func planStatementRead(
 	if depth >= derivedRelationMaxDepth {
 		return nil, nil, fmt.Errorf("derived relations exceed nesting bound")
 	}
+	if recursiveClause(stmt) != nil {
+		return planRecursiveRead(ctx, stmt, current, depth, inherited)
+	}
 	switch node := stmt.(type) {
 	case *sqlparser.ParenSelect:
 		return planStatementRead(ctx, node.Select, current, depth+1, inherited)
@@ -61,14 +64,13 @@ func planStatementRead(
 func planUnionRead(
 	ctx queryContext, node *sqlparser.Union, current string, depth int, inherited map[string]omnisdk.Relation,
 ) ([]string, derivedOpener, error) {
-	statements := []sqlparser.SelectStatement{node.FirstStatement}
-	for _, branch := range node.UnionSelects {
-		statements = append(statements, branch.Statement)
+	statements, err := unionReadBranches(node)
+	if err != nil {
+		return nil, nil, err
 	}
 	names := make([][]string, len(statements))
 	opens := make([]derivedOpener, len(statements))
 	for i, statement := range statements {
-		var err error
 		names[i], opens[i], err = planStatementRead(ctx, statement, current, depth+1, inherited)
 		if err != nil {
 			return nil, nil, err
@@ -81,6 +83,31 @@ func planUnionRead(
 		return openUnionRead(ctx, runCtx, node, names, opens)
 	}
 	return names[0], open, nil
+}
+
+// A WITH attached to the first SELECT scopes over the full UNION.
+func unionReadBranches(node *sqlparser.Union) ([]sqlparser.SelectStatement, error) {
+	statements := []sqlparser.SelectStatement{node.FirstStatement}
+	first := firstSelect(node.FirstStatement)
+	for _, branch := range node.UnionSelects {
+		statement := branch.Statement
+		if first != nil && first.With != nil {
+			cloned, err := sqlparser.Parse(statementSQL(statement))
+			if err != nil {
+				return nil, err
+			}
+			var ok bool
+			statement, ok = cloned.(sqlparser.SelectStatement)
+			if !ok {
+				return nil, fmt.Errorf("UNION branch must be a SELECT")
+			}
+			if scopeErr := attachRecursiveScope(statement, first.With.CTEs); scopeErr != nil {
+				return nil, scopeErr
+			}
+		}
+		statements = append(statements, statement)
+	}
+	return statements, nil
 }
 
 func openUnionRead(

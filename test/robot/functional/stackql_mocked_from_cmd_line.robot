@@ -10794,15 +10794,11 @@ CTE Window Over Grouped Aggregate Over Provider Rows
     ...    top_ranked_logins\n1
     ...    \-o\=csv
 
-Recursive CTE Is Not Supported At Execution
-    [Documentation]    Issue #698: recursive CTEs parse but do not execute (the planner
-    ...                treats the self-reference as a provider table).  This pins the
-    ...                current behaviour; if recursion gains support this fails and the
-    ...                dialect docs must be updated.
+Recursive CTE Counts All Generated Rows
     ${query} =    Catenate    SEPARATOR=${SPACE}
     ...    WITH RECURSIVE nums AS (SELECT 1 AS n UNION ALL SELECT n+1 AS n FROM nums WHERE n < 5)
     ...    SELECT count(*) AS ct FROM nums;
-    Should Stackql Exec Inline Contain Stderr
+    Should StackQL Exec Inline Equal
     ...    ${STACKQL_EXE}
     ...    ${OKTA_SECRET_STR}
     ...    ${GITHUB_SECRET_STR}
@@ -10811,7 +10807,8 @@ Recursive CTE Is Not Supported At Execution
     ...    ${AUTH_CFG_STR}
     ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
     ...    ${query}
-    ...    recursive provider CTEs require an iterative execution boundary
+    ...    ct\n5
+    ...    \-o\=csv
 
 # ===========================================================================
 # Issue #700: a required structured parameter supplied as JSON() in a SELECT

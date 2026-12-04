@@ -245,3 +245,101 @@ source cicd/vol/vendor-secrets/secrets.sh
      );" | perl -MTime::HiRes=time -pe 'printf "%.3f ", time'
 
 ```
+
+## Recursive CTEs over provider queries
+
+Use `WITH RECURSIVE` with an anchor and one recursive term joined by
+`UNION` or `UNION ALL`. The recursive term must reference its own CTE once.
+`UNION` removes duplicate rows across iterations. `UNION ALL` retains them.
+Multiple recursive definitions can appear alongside ordinary CTEs. Definitions
+can read earlier CTEs. Mutual recursion is unsupported.
+
+```sql
+WITH RECURSIVE nums(n) AS (
+  SELECT 1 AS n
+  UNION ALL
+  SELECT n + 1 AS n FROM nums WHERE n < 4
+)
+SELECT n FROM nums;
+```
+
+A run allows up to 1,024 recursive iterations and examines at most 100,000
+candidate rows, including duplicates. The whole main query waits for
+recursion by default. When reads and effects can safely overlap, the
+session can allow independent main-query work to start sooner.
+
+```sql
+SELECT $recursive_allow_independent_work AS enabled;
+SET recursive_allow_independent_work = true;
+UNSET recursive_allow_independent_work;
+```
+
+### Traverse Google folders and list buckets by project
+
+Install the Google provider and use a credential with permission to list
+folders, projects, and buckets in the target scope. Replace
+`organizations/123` with your organization resource name. Use
+`folders/123` as the seed to restrict the same query to a folder subtree.
+The result includes buckets in projects directly under the seed and under
+every reachable subfolder.
+
+```sql
+set orgId = '<your GCP org ID>';
+
+WITH RECURSIVE containers(parent_name) AS (
+  SELECT 'organizations/' || $orgId AS parent_name
+  UNION
+  SELECT f.name
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.folders AS f ON f.parent = c.parent_name
+), project_inventory AS (
+  SELECT c.parent_name, p.projectId
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.projects AS p ON p.parent = c.parent_name
+)
+SELECT p.parent_name, p.projectId, b.name AS bucket_name
+FROM project_inventory AS p
+JOIN google.storage.buckets AS b ON b.project = p.projectId;
+```
+
+For AWS Organizations, configure a provider alias for each organization
+used for account discovery. Configure an alias or role for each account
+used for bucket listing. A SQL row containing an account ID does not
+dynamically select a provider alias. Queries can combine explicitly named
+account aliases with `UNION ALL`.
+
+### Inventory buckets across two AWS organizations
+
+Configure `org_a` and `org_b` with each organization's discovery credentials
+and the Organizations request region. Configure `member_a` and `member_b`
+with credentials for the two member accounts being inventoried. Substitute
+the real root IDs and account IDs below. This example traverses all OUs in
+each organization and lists buckets for the two explicitly bound accounts.
+To cover more accounts, add a member alias and bucket branch for each one.
+
+```sql
+WITH RECURSIVE office_a(parent_id) AS (
+  SELECT 'r-aaaa' AS parent_id
+  UNION
+  SELECT u.Id FROM office_a AS p
+  JOIN org_a.organizations.organizational_units_for_parents AS u ON u.ParentId = p.parent_id
+), office_b(parent_id) AS (
+  SELECT 'r-bbbb' AS parent_id
+  UNION
+  SELECT u.Id FROM office_b AS p
+  JOIN org_b.organizations.organizational_units_for_parents AS u ON u.ParentId = p.parent_id
+), accounts_a AS (
+  SELECT a.Id AS account_id FROM office_a AS p
+  JOIN org_a.organizations.accounts_for_parents AS a ON a.ParentId = p.parent_id
+), accounts_b AS (
+  SELECT a.Id AS account_id FROM office_b AS p
+  JOIN org_b.organizations.accounts_for_parents AS a ON a.ParentId = p.parent_id
+)
+SELECT 'org_a' AS org_alias, a.account_id, b.name AS bucket_name
+FROM accounts_a AS a CROSS JOIN member_a.s3.buckets AS b
+WHERE a.account_id = '111111111111' AND b.region = 'us-east-1'
+UNION ALL
+SELECT 'org_b' AS org_alias, a.account_id, b.name AS bucket_name
+FROM accounts_b AS a CROSS JOIN member_b.s3.buckets AS b
+WHERE a.account_id = '222222222222' AND b.region = 'us-east-1';
+```

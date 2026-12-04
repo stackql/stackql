@@ -22,6 +22,8 @@ class ProviderSessionLibrary:
         self.aws_calls = []
         self.view_calls = []
         self.iac_calls = []
+        self.recursive_calls = []
+        self.recursive_gate = threading.Barrier(2)
         self.iac_widgets = {}
         self.concurrent_gate = None
         self.env = os.environ.copy()
@@ -34,6 +36,18 @@ class ProviderSessionLibrary:
                 pass
 
             def do_GET(self):
+                if urlparse(self.path).path == "/recursive-tree":
+                    parent = parse_qs(urlparse(self.path).query)["parent"][0]
+                    owner.recursive_calls.append(parent)
+                    if parent in ("a", "b"):
+                        try:
+                            owner.recursive_gate.wait(timeout=5)
+                        except threading.BrokenBarrierError:
+                            self.send_error(500, "recursive requests did not run concurrently")
+                            return
+                    children = {"root": ["a", "b"], "a": ["c"], "b": ["c"], "c": ["a"]}
+                    self.iac_response([{"id": child} for child in children[parent]])
+                    return
                 if urlparse(self.path).path == "/iac-widget":
                     owner.iac_calls.append("read")
                     identity = parse_qs(urlparse(self.path).query).get("id", [""])[0]
@@ -769,6 +783,44 @@ esac
         result = subprocess.run(self.prefix + ["exec", sql] + self.flags, text=True, capture_output=True, timeout=30, env=self.env)
         assert result.returncode != 0 and "inputs_file:" in result.stderr, result.stderr
         assert len(self.calls) == before, "provider called before inputs loaded"
+
+    def recursive_provider_cte(self, sql):
+        path = self.root / "registry/src/widgets/v00.00.00000/services/things.yaml"
+        doc = json.loads(path.read_text())
+        reference = "#/components/x-stackQL-resources/folders/methods/list"
+        doc["paths"]["/recursive-tree"] = {"get": {
+            "operationId": "list_folders",
+            "parameters": [{"name": "parent", "in": "query", "required": True, "schema": {"type": "string"}}],
+            "responses": {"200": {"content": {"application/json": {"schema": {
+                "type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}
+            }}}}},
+        }}
+        doc["components"]["x-stackQL-resources"]["folders"] = {
+            "id": "widgets.things.folders", "name": "folders",
+            "methods": {"list": {"operation": {"$ref": "#/paths/~1recursive-tree/get"},
+                                 "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
+            "sqlVerbs": {"select": [{"$ref": reference}]},
+        }
+        path.write_text(json.dumps(doc))
+        auth = ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_IAC_FIXTURE_TOKEN"}})]
+        self.env["ROBOT_IAC_FIXTURE_TOKEN"] = "recursive-fixture"
+        result = json.loads(self.run_sql(sql, [], auth).stdout)
+        assert sorted(row["id"] for row in result) == ["a", "b", "c", "root"], result
+        assert sorted(self.recursive_calls) == ["a", "b", "c", "root"], self.recursive_calls
+
+    def multiple_recursive_ctes_feed_union(self, sql):
+        rows = json.loads(self.run_sql(sql, []).stdout)
+        assert sorted(int(row["n"]) for row in rows) == [1, 2, 11, 12], rows
+
+    def recursive_option_round_trips(self, sql):
+        result = self.run_sql(sql, []).stdout
+        decoder = json.JSONDecoder()
+        flags = []
+        while result.strip():
+            rows, index = decoder.raw_decode(result.lstrip())
+            flags.extend(str(row["enabled"]).lower() for row in rows)
+            result = result.lstrip()[index:]
+        assert flags in (["false", "true", "false"], ["0", "1", "0"]), flags
 
     def install_iac_widget_fixture(self):
         path = self.root / "registry/src/widgets/v00.00.00000/services/things.yaml"

@@ -103,6 +103,9 @@ func GenerateStreamFunc(
 		return execute, true
 	}
 	if node, isSelect := stmt.(*sqlparser.Select); isSelect {
+		if recursiveClause(node) != nil {
+			return statementReadFunc(ctx, node), true
+		}
 		if action, handled := identitySelect(ctx, node); handled {
 			return action, true
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql-labs/omnisdk/pkg/query"
+	"github.com/stackql-labs/omnisdk/pkg/sqlfn"
 
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 )
@@ -292,6 +293,7 @@ func pushedLimit(limit *sqlparser.Limit) (int, error) {
 // docTranslator turns stackql SQL over document-driven relations into omnisdk queries, spelling
 // what the parse holds as operators in the backend's dialect.
 type docTranslator interface {
+	catalogue() sqlfn.Dialect
 	// selectQuery is a SELECT, whole.
 	selectQuery(node *sqlparser.Select) (docQuery, error)
 	// mutation is an INSERT, UPDATE or DELETE.
@@ -317,6 +319,8 @@ type docTranslation struct {
 	currentProvider string
 	dialect         sqlDialect
 }
+
+func (d docTranslation) catalogue() sqlfn.Dialect { return d.dialect.catalogue() }
 
 func (d docTranslation) source(node *sqlparser.Select) (translatedSource, error) {
 	t, where, err := d.translateSource(node)
