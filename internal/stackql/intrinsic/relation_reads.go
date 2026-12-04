@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+	"github.com/stackql-labs/omnisdk/pkg/sqlfn"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/omnistaging"
 )
@@ -133,7 +134,8 @@ func planDerivedRead(
 	if backendOnlySelect(node) {
 		return planBackendRead(ctx, node)
 	}
-	if needsStaging(node) {
+	standardStaging := needsStaging(node)
+	if standardStaging || needsBackendArithmetic(node, translator) {
 		staged, err := planStagedSelect(node, translator, ctx.GetASTFormatter())
 		if err != nil {
 			return nil, nil, err
@@ -146,7 +148,7 @@ func planDerivedRead(
 			if cancelErr := runCtx.Err(); cancelErr != nil {
 				return nil, cancelErr
 			}
-			return openStagedRelation(ctx, staged, runCtx)
+			return openStagedRelation(ctx, staged, runCtx, !standardStaging)
 		}
 		return staged.getOutputNames(), open, nil
 	}
@@ -165,6 +167,26 @@ func planDerivedRead(
 	return translated.getOutputs(), open, nil
 }
 
+// PostgreSQL arithmetic runs on the backend until its Omni dialect implements these operators.
+func needsBackendArithmetic(node *sqlparser.Select, translator docTranslator) bool {
+	if translator.catalogue() != sqlfn.Postgres {
+		return false
+	}
+	arithmetic := false
+	//nolint:errcheck // The visitor returns no error.
+	_ = sqlparser.Walk(func(expr sqlparser.SQLNode) (bool, error) {
+		binary, ok := expr.(*sqlparser.BinaryExpr)
+		if ok {
+			switch binary.Operator {
+			case "+", "-", "*", "/", "%":
+				arithmetic = true
+			}
+		}
+		return !arithmetic, nil
+	}, node.SelectExprs)
+	return arithmetic
+}
+
 func derivedColumns(names []string) (map[string]omnisdk.ColumnType, error) {
 	columns := map[string]omnisdk.ColumnType{}
 	for _, name := range names {
@@ -181,7 +203,9 @@ func derivedColumns(names []string) (map[string]omnisdk.ColumnType, error) {
 
 // openStagedRelation consumes the child SQL result before releasing its query-owned
 // table, retaining native numbers and NULL rather than client-formatted bytes.
-func openStagedRelation(ctx queryContext, staged stagedSelect, runCtx context.Context) (omnisdk.Rows, error) {
+func openStagedRelation(
+	ctx queryContext, staged stagedSelect, runCtx context.Context, skipEmpty bool,
+) (omnisdk.Rows, error) {
 	manager, err := getStagingManager(ctx)
 	if err != nil {
 		return nil, err
@@ -190,7 +214,7 @@ func openStagedRelation(ctx queryContext, staged stagedSelect, runCtx context.Co
 	if err != nil {
 		return nil, err
 	}
-	rows, readErr := materializeStagedRelation(ctx, manager, id, staged, runCtx)
+	rows, readErr := materializeStagedRelation(ctx, manager, id, staged, runCtx, skipEmpty)
 	if releaseErr := manager.Release(context.WithoutCancel(runCtx), id); releaseErr != nil && readErr == nil {
 		return nil, releaseErr
 	}
@@ -199,13 +223,15 @@ func openStagedRelation(ctx queryContext, staged stagedSelect, runCtx context.Co
 
 //nolint:rowserrcheck // materializeSQLRows consumes the transferred cursor and checks result.Err.
 func materializeStagedRelation(ctx queryContext, manager omnistaging.Manager, id omnistaging.QueryID,
-	staged stagedSelect, runCtx context.Context) (omnisdk.Rows, error) {
-	read, err := stageRead(ctx, manager, id, staged, runCtx)
+	staged stagedSelect, runCtx context.Context, skipEmpty bool) (omnisdk.Rows, error) {
+	read, err := stageRead(ctx, manager, id, staged, runCtx, skipEmpty)
 	if err != nil {
 		return nil, err
 	}
-	result := read.Rows()
-	return materializeSQLRows(runCtx, result, staged.getOutputNames(), read.TerminalError())
+	if read == nil {
+		return &materializedRelationRows{ctx: runCtx}, nil
+	}
+	return materializeSQLRows(runCtx, read.Rows(), staged.getOutputNames(), read.TerminalError())
 }
 
 func materializeSQLRows(

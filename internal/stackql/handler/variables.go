@@ -90,7 +90,12 @@ func (hc *standardHandlerContext) ResolveVariables(statement sqlparser.Statement
 	resolved := map[string]sqlparser.Expr{}
 	secretValues := map[string][]byte{}
 	for name, path := range paths {
-		if value, exists := state.variables[strings.TrimPrefix(path, "variables.")]; exists {
+		key := strings.TrimPrefix(path, "variables.")
+		value, exists := state.variables[key]
+		if path == "variables."+recursiveIndependentVariable && !exists {
+			value, exists = false, true
+		}
+		if exists {
 			literal, err := scalarVariableLiteral(value)
 			if err != nil {
 				return err
@@ -99,7 +104,7 @@ func (hc *standardHandlerContext) ResolveVariables(statement sqlparser.Statement
 			continue
 		}
 		parts := strings.Split(path, ".")
-		var value any = values
+		value = values
 		if parts[0] == "secrets" {
 			if len(parts) < 2 || state.store == nil {
 				return fmt.Errorf("secret variable is unavailable")
@@ -207,6 +212,11 @@ func (hc *standardHandlerContext) setSessionVariable(path string, rhs any) error
 	if err := decoder.Decode(&value); err != nil {
 		return err
 	}
+	if name == recursiveIndependentVariable {
+		if _, boolean := value.(bool); !boolean {
+			return fmt.Errorf("%s requires a boolean", name)
+		}
+	}
 	if _, err := scalarVariableLiteral(value); err != nil {
 		return err
 	}
@@ -215,4 +225,14 @@ func (hc *standardHandlerContext) setSessionVariable(path string, rhs any) error
 	}
 	state.variables[name] = value
 	return nil
+}
+
+const recursiveIndependentVariable = "recursive_allow_independent_work"
+
+func (hc *standardHandlerContext) RecursiveIndependentWork() bool {
+	state := hc.providerSessionState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	enabled, _ := state.variables[recursiveIndependentVariable].(bool)
+	return enabled
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/lib/pq/oid"
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql-labs/omnisdk/pkg/query"
+	"github.com/stackql-labs/omnisdk/pkg/sqlfn"
 	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 	"github.com/stackql/stackql/internal/stackql/omnistaging"
@@ -304,11 +305,15 @@ func planStagedSelect(
 		refs.outputs = append(refs.outputs, query.NewOutput("", query.NewStar(src.joins()[0].Resource().Alias())))
 		refs.names = append(refs.names, stagedColumnPrefix+"0")
 	}
-	aliasOutputs, err := whereAliasOutputs(node)
-	if err != nil {
-		return nil, err
+	outputs := refs.outputs
+	// SQLite resolves output aliases in WHERE. PostgreSQL uses input columns there.
+	if translator.catalogue() == sqlfn.SQLite {
+		aliasOutputs, aliasErr := whereAliasOutputs(node)
+		if aliasErr != nil {
+			return nil, aliasErr
+		}
+		outputs = append(outputs, aliasOutputs...)
 	}
-	outputs := append(append([]query.Output(nil), refs.outputs...), aliasOutputs...)
 	q, err := query.New(src.joins(), src.where(), outputs)
 	if err != nil {
 		return nil, err
@@ -405,7 +410,7 @@ func stageAndQueryIn(
 	ctx queryContext, manager omnistaging.Manager, id omnistaging.QueryID,
 	staged stagedSelect, bg context.Context,
 ) (internaldto.ExecutorOutput, error) {
-	read, err := stageRead(ctx, manager, id, staged, bg)
+	read, err := stageRead(ctx, manager, id, staged, bg, false)
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +433,7 @@ func stageAndQueryIn(
 //nolint:sqlclosecheck // Ownership of successful SQL rows transfers to the returned read and its consumer.
 func stageRead(
 	ctx queryContext, manager omnistaging.Manager, id omnistaging.QueryID,
-	staged stagedSelect, bg context.Context,
+	staged stagedSelect, bg context.Context, skipEmpty bool,
 ) (stagedRead, error) {
 	rows, _, err := openDocQueryIn(ctx, staged.getSource(), bg)
 	if err != nil {
@@ -440,6 +445,10 @@ func stageRead(
 	first, err := source.Next(bg)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	// An empty input has no type samples. A scalar projection over it has no rows.
+	if skipEmpty && len(first) == 0 {
+		return nil, source.terminalErr
 	}
 	source.pending = first
 	if _, err = manager.Stage(bg, id, stagedColumns(staged.getColumns(), first), source); err != nil {
