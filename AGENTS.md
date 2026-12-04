@@ -2,6 +2,8 @@
 
 These guidelines help contributors, human and otherwise, understand and work effectively on this repository.
 
+Shared skills support all aspects of development. All agents should consult [`.agents/skills/`](.agents/skills/) and use the skills relevant to their task.
+
 We also encourage reading [`docs/developer_guide.md`](/docs/developer_guide.md) for further useful information.  For deeper understanding of the "brains" of `stackql`, it is worthwhile to consult [the omnisdk developer guide](https://github.com/stackql-labs/omnisdk/blob/main/docs/developer/developer_guide.md) and linked documents from there.
 
 We have upgraded to golang `>= 1.27.3` in order to take advantage of [time simulation and other capabilities in `testing/synctest`](https://go.dev/blog/testing-time).
@@ -37,6 +39,7 @@ Common commands (run from repo root):
 
 ## Testing Guidelines
 
+- Black-box testing is a core StackQL principle. We currently use Robot Framework for black-box tests.
 - Black-box regression tests are effectively mandatory for behaviour changes. The canonical ones reside in [`test/robot`](/test/robot/README.md) and run against mocks defined in [`test/python/stackql_test_tooling/flask`](/test/python/stackql_test_tooling/flask/README.md).
 - Add a new robot scenario when you introduce or fix user-visible query behaviour; unit tests alone are not sufficient evidence.
 
