@@ -29,3 +29,11 @@ MCP Stdio Deadline Cancels Provider Call And Session Survives
 MCP HTTP Deadline Cancels Provider Call And Session Survives
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     Configured Deadline Cancels Provider And Session Survives    http
+
+MCP Stdio Row Limit Truncates Query And Hierarchy Results
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Row Limit Truncates Query And Hierarchy Results    stdio
+
+MCP HTTP Row Limit Truncates Query And Hierarchy Results
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Row Limit Truncates Query And Hierarchy Results    http
