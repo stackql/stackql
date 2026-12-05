@@ -140,10 +140,10 @@ func TestShowAuthNilAuthCtx(t *testing.T) {
 	}
 }
 
-func newAuthCtx(authType, user, envVar, filePath string) *dto.AuthCtx {
+func newAuthCtx(authType, envVar, filePath string) *dto.AuthCtx {
 	ac := &dto.AuthCtx{}
 	ac.Type = authType
-	ac.Username = user
+	ac.Username = "alice"
 	ac.KeyEnvVar = envVar
 	ac.KeyFilePath = filePath
 	return ac
@@ -156,8 +156,8 @@ func TestShowAuth(t *testing.T) {
 		ac         *dto.AuthCtx
 		wantSource string
 	}{
-		{"env var source", newAuthCtx("null_auth", "alice", "ACME_KEY", ""), "credentialsenvvar:ACME_KEY"},
-		{"file source", newAuthCtx("null_auth", "alice", "", "/tmp/acme.key"), "credentialsfilepath:/tmp/acme.key"},
+		{"env var source", newAuthCtx("null_auth", "ACME_KEY", ""), "credentialsenvvar:ACME_KEY"},
+		{"file source", newAuthCtx("null_auth", "", "/tmp/acme.key"), "credentialsfilepath:/tmp/acme.key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,7 +174,7 @@ func TestShowAuth(t *testing.T) {
 
 func TestAuthUnknownType(t *testing.T) {
 	prov := newProvider(t, stubDoc{name: "acme"}, &stubSystem{})
-	ac := newAuthCtx("bogus", "alice", "ACME_KEY", "")
+	ac := newAuthCtx("bogus", "ACME_KEY", "")
 	if err := prov.CheckCredentialFile(ac); err == nil {
 		t.Fatal("CheckCredentialFile: expected error for unknown auth type")
 	}
@@ -185,7 +185,7 @@ func TestAuthUnknownType(t *testing.T) {
 
 func TestCheckCredentialFileNullAuth(t *testing.T) {
 	prov := newProvider(t, stubDoc{name: "acme"}, &stubSystem{})
-	if err := prov.CheckCredentialFile(newAuthCtx("null_auth", "alice", "ACME_KEY", "")); err != nil {
+	if err := prov.CheckCredentialFile(newAuthCtx("null_auth", "ACME_KEY", "")); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
