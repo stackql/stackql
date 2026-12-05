@@ -132,7 +132,10 @@ class MCPLimitsLibrary:
                         return
                     if time.monotonic() > deadline:
                         return
-                payload = json.dumps([{"id": region}]).encode()
+                if region == "multi-5":
+                    payload = json.dumps([{"id": f"item-{i}"} for i in range(1, 6)]).encode()
+                else:
+                    payload = json.dumps([{"id": region}]).encode()
                 try:
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -151,20 +154,39 @@ class MCPLimitsLibrary:
         version = registry / "src" / "mcp_limits" / "v00.00.00000"
         (version / "services").mkdir(parents=True)
         provider = {"id": "mcp_limits", "name": "mcp_limits", "version": "v00.00.00000",
-                    "providerServices": {"testing": {"id": "testing:v00.00.00000", "name": "testing",
-                        "preferred": True, "service": {"$ref": "mcp_limits/v00.00.00000/services/testing.yaml"}}},
+                    "providerServices": {
+                        "testing": {"id": "testing:v00.00.00000", "name": "testing",
+                                    "preferred": True, "service": {"$ref": "mcp_limits/v00.00.00000/services/testing.yaml"}},
+                        "secondary": {"id": "secondary:v00.00.00000", "name": "secondary",
+                                      "preferred": True, "service": {"$ref": "mcp_limits/v00.00.00000/services/testing.yaml"}}},
                     "config": {"auth": {"type": "null_auth"}}}
         doc = {"openapi": "3.0.0", "info": {"title": "testing", "version": "v1"},
-               "servers": [{"url": endpoint}], "paths": {"/items": {"get": {
-                   "operationId": "list_items",
-                   "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}}],
-                   "responses": {"200": {"content": {"application/json": {"schema": {
-                       "type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}}}}}}}},
-               "components": {"x-stackQL-resources": {"items": {
-                   "id": "mcp_limits.testing.items", "name": "items",
-                   "methods": {"list": {"operation": {"$ref": "#/paths/~1items/get"},
-                       "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
-                   "sqlVerbs": {"select": [{"$ref": "#/components/x-stackQL-resources/items/methods/list"}]}}}}}
+               "servers": [{"url": endpoint}], "paths": {
+                   "/items": {
+                       "get": {
+                           "operationId": "list_items",
+                           "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}}],
+                           "responses": {"200": {"content": {"application/json": {"schema": {
+                               "type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}}}}}},
+                       "delete": {
+                           "operationId": "delete_item",
+                           "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}}],
+                           "responses": {"200": {"content": {"application/json": {"schema": {"type": "object"}}}}}}}},
+               "components": {"x-stackQL-resources": {
+                   "items": {
+                       "id": "mcp_limits.testing.items", "name": "items",
+                       "methods": {
+                           "list": {"operation": {"$ref": "#/paths/~1items/get"},
+                                    "response": {"mediaType": "application/json", "openAPIDocKey": "200"}},
+                           "remove": {"operation": {"$ref": "#/paths/~1items/delete"},
+                                      "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
+                       "sqlVerbs": {"select": [{"$ref": "#/components/x-stackQL-resources/items/methods/list"}],
+                                    "delete": [{"$ref": "#/components/x-stackQL-resources/items/methods/remove"}]}},
+                   "other_items": {
+                       "id": "mcp_limits.testing.other_items", "name": "other_items",
+                       "methods": {"list": {"operation": {"$ref": "#/paths/~1items/get"},
+                                            "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
+                       "sqlVerbs": {"select": [{"$ref": "#/components/x-stackQL-resources/other_items/methods/list"}]}}}}}
         (version / "provider.yaml").write_text(json.dumps(provider), encoding="utf-8")
         (version / "services" / "testing.yaml").write_text(json.dumps(doc), encoding="utf-8")
         self.registry = json.dumps({"localDocRoot": str(registry), "verifyConfig": {"nopVerify": True}})
@@ -201,7 +223,8 @@ class MCPLimitsLibrary:
             server.update(address=address, auth_token_env_var="STACKQL_MCP_LIMITS_TOKEN")
         env = dict(os.environ, GOMAXPROCS="2", STACKQL_MCP_LIMITS_TOKEN=token)
         command = [self.binary, "mcp", "--mcp.server.type=" + transport,
-                   "--mcp.config", json.dumps({"server": server, "enabled_tools": ["server_info", "run_select_query"]}),
+                   "--mcp.config", json.dumps({"server": server, "enabled_tools": [
+                       "server_info", "run_select_query", "list_services", "list_resources", "list_methods"]}),
                    "--approot", str(run / "app"), "--registry", self.registry,
                    "--auth", json.dumps({"mcp_limits": {"type": "null_auth"}}),
                    "--sqlBackend", json.dumps({"dsn": str(run / "staging.db")})]
@@ -302,3 +325,50 @@ class MCPLimitsLibrary:
             self.release.set()
             self._success(self._query(client, followup), followup)
             assert "result" in client.call("ping"), "session died after the timeout"
+
+    @staticmethod
+    def _extract_rows(response):
+        assert "error" not in response and not response.get("result", {}).get("isError"), response
+        result = response["result"]
+        if "structuredContent" in result and isinstance(result["structuredContent"], dict):
+            rows = result["structuredContent"].get("rows")
+            if isinstance(rows, list):
+                return rows
+        for item in result.get("content", []):
+            if item.get("type") == "text":
+                parsed = json.loads(item["text"])
+                if isinstance(parsed, dict) and isinstance(parsed.get("rows"), list):
+                    return parsed["rows"]
+                if isinstance(parsed, list):
+                    return parsed
+        raise AssertionError("MCP response did not contain rows: " + repr(response))
+
+    def row_limit_truncates_query_and_hierarchy_results(self, transport):
+        self.release.set()
+        with self._server(transport, 1, "10s") as client:
+            all_rows = self._extract_rows(client.call("tools/call", {
+                "name": "run_select_query",
+                "arguments": {
+                    "sql": "SELECT id FROM mcp_limits.testing.items WHERE region = 'multi-5';",
+                    "format": "json"}}))
+            assert len(all_rows) == 5, f"expected 5 unlimited rows, got {len(all_rows)}: {all_rows}"
+
+            limited_rows = self._extract_rows(client.call("tools/call", {
+                "name": "run_select_query",
+                "arguments": {
+                    "sql": "SELECT id FROM mcp_limits.testing.items WHERE region = 'multi-5';",
+                    "format": "json",
+                    "row_limit": 2}}))
+            assert len(limited_rows) == 2, f"expected 2 limited rows, got {len(limited_rows)}: {limited_rows}"
+
+            for tool_name, base_args in (
+                ("list_services", {"provider": "mcp_limits", "format": "json"}),
+                ("list_resources", {"provider": "mcp_limits", "service": "testing", "format": "json"}),
+                ("list_methods", {"provider": "mcp_limits", "service": "testing", "resource": "items", "format": "json"}),
+            ):
+                full = self._extract_rows(client.call("tools/call", {"name": tool_name, "arguments": base_args}))
+                assert len(full) >= 2, f"{tool_name} expected >=2 rows without row_limit, got {len(full)}: {full}"
+                capped = self._extract_rows(client.call("tools/call", {
+                    "name": tool_name,
+                    "arguments": dict(base_args, row_limit=1)}))
+                assert len(capped) == 1, f"{tool_name} expected 1 row with row_limit=1, got {len(capped)}: {capped}"
