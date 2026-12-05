@@ -35,6 +35,22 @@ func (s *recordingSystem) QueryNamespaced(cols, table, encCol, enc string) (*sql
 	return nil, s.queryErr
 }
 
+// readErr calls Read and returns its error, checking rows.Err when rows come back.
+func readErr(c interface {
+	Read(string, string, string, []string) (*sql.Rows, error)
+}, name, enc, col string, cols []string,
+) error {
+	rows, err := c.Read(name, enc, col, cols)
+	if err != nil {
+		return err
+	}
+	if rows == nil {
+		return nil
+	}
+	defer rows.Close()
+	return rows.Err()
+}
+
 func newCfg(t *testing.T, cfg map[string]dto.NamespaceCfg, sys sql_system.SQLSystem) tablenamespace.Collection {
 	t.Helper()
 	col, err := tablenamespace.NewStandardTableNamespaceCollection(cfg, nil)
@@ -102,13 +118,13 @@ func TestReadAndMatchRejections(t *testing.T) {
 		"analytics": {TTL: -1, RegexpStr: `^(?P<objectName>[a-z]+)$`, NamespaceTemplate: "t_{{ .objectName.Nope }}"},
 	}
 	an := newCfg(t, cfg, sys).GetAnalyticsCacheTableNamespaceConfigurator()
-	if _, err := an.Read("UPPER", "enc", "col", nil); err == nil {
+	if err := readErr(an, "UPPER", "enc", "col", nil); err == nil {
 		t.Error("Read: disallowed name accepted")
 	}
 	if an.Match("UPPER", "enc", "ts", "col") {
 		t.Error("Match: disallowed name matched")
 	}
-	if _, err := an.Read("abc", "enc", "col", nil); err == nil {
+	if err := readErr(an, "abc", "enc", "col", nil); err == nil {
 		t.Error("Read: template error swallowed")
 	}
 	if an.Match("abc", "enc", "ts", "col") {
@@ -117,14 +133,14 @@ func TestReadAndMatchRejections(t *testing.T) {
 	ok := newCfg(t, map[string]dto.NamespaceCfg{
 		"analytics": {TTL: -1, NamespaceTemplate: "cache_{{ .objectName }}"},
 	}, sys).GetAnalyticsCacheTableNamespaceConfigurator()
-	if _, err := ok.Read("other_foo", "enc", "col", nil); err == nil {
+	if err := readErr(ok, "other_foo", "enc", "col", nil); err == nil {
 		t.Error("Read: name outside the regexp accepted")
 	}
 	if ok.Match("other_foo", "enc", "ts", "col") {
 		t.Error("Match: name outside the regexp matched")
 	}
 	sys.present = false
-	if _, err := ok.Read("stackql_analytics_foo", "enc", "col", nil); err == nil {
+	if err := readErr(ok, "stackql_analytics_foo", "enc", "col", nil); err == nil {
 		t.Error("Read: absent table accepted")
 	}
 	if ok.Match("stackql_analytics_foo", "enc", "ts", "col") {
@@ -137,7 +153,7 @@ func TestReadQueriesNamespacedTable(t *testing.T) {
 	an := newCfg(t, map[string]dto.NamespaceCfg{
 		"analytics": {NamespaceTemplate: "cache_{{ .objectName }}"},
 	}, sys).GetAnalyticsCacheTableNamespaceConfigurator()
-	if _, err := an.Read("stackql_analytics_foo", "enc7", "keycol", []string{"a", "b"}); err != nil {
+	if err := readErr(an, "stackql_analytics_foo", "enc7", "keycol", []string{"a", "b"}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{`"a", "b"`, "cache_foo", "keycol", "enc7"}
@@ -151,7 +167,7 @@ func TestReadQueriesNamespacedTable(t *testing.T) {
 		t.Errorf("IsTablePresent args = %q", sys.presentOf)
 	}
 	sys.queryErr = errors.New("boom")
-	if _, err := an.Read("stackql_analytics_foo", "enc7", "keycol", nil); !errors.Is(err, sys.queryErr) {
+	if err := readErr(an, "stackql_analytics_foo", "enc7", "keycol", nil); !errors.Is(err, sys.queryErr) {
 		t.Errorf("Read error = %v", err)
 	}
 }
