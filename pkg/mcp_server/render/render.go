@@ -84,6 +84,16 @@ func unwrap(v any) any {
 	return firstNonValidField(rv)
 }
 
+// cellValue is unwrap for markdown output: nil (eg SQL NULL) renders as an
+// empty cell rather than "<nil>".
+func cellValue(v any) any {
+	u := unwrap(v)
+	if u == nil {
+		return ""
+	}
+	return u
+}
+
 // firstNonValidField returns the first exported struct field whose name is not
 // "Valid".  Split out of unwrap to keep gocognit complexity low.
 func firstNonValidField(rv reflect.Value) any {
@@ -157,7 +167,7 @@ func RenderKV(title string, records []map[string]any) string {
 		sb.WriteString(fmt.Sprintf("## Record %d\n\n", i+1))
 		keys := sortedKeys(rec)
 		for _, k := range keys {
-			sb.WriteString(fmt.Sprintf("%s: %v\n", k, unwrap(rec[k])))
+			sb.WriteString(fmt.Sprintf("%s: %v\n", k, cellValue(rec[k])))
 		}
 		if i < len(records)-1 {
 			sb.WriteString("\n")
@@ -216,7 +226,7 @@ func dataRow(columns []string, row map[string]any) string {
 			sb.WriteString("|  ")
 			continue
 		}
-		sb.WriteString(fmt.Sprintf("| %v ", unwrap(v)))
+		sb.WriteString(fmt.Sprintf("| %v ", cellValue(v)))
 	}
 	sb.WriteString("|")
 	return sb.String()

@@ -252,6 +252,24 @@ Start MCP Servers
     ...                                   env:STACKQL_MCP_ROBOT_TOKEN=robot-mcp-token
     ...                                   stdout=${CURDIR}${/}tmp${/}Stackql-MCP-Server-Bearer-Auth.txt
     ...                                   stderr=${CURDIR}${/}tmp${/}Stackql-MCP-Server-Bearer-Auth-stderr.txt
+    # Reverse proxy onto the plain external PostgreSQL (docker-compose-externals.yml),
+    # so SQL NULL reaches the backend scan as a real NULL.
+    IF    "${SHOULD_RUN_DOCKER_EXTERNAL_TESTS}" == "true"
+        Start Process                     ${STACKQL_EXE}
+        ...                               srv
+        ...                               \-\-mcp.server.type\=reverse_proxy
+        ...                               \-\-mcp.config
+        ...                               {"server": {"transport": "http", "allow_unauthenticated": true, "address": "127.0.0.1:9934", "mode": "full_access", "audit": {"disabled": true}}, "backend": {"dsn": "postgres:\/\/stackql:stackql@127.0.0.1:8432\/stackql"} }
+        ...                               \-\-registry
+        ...                               ${REGISTRY_NO_VERIFY_CFG_JSON_STR}
+        ...                               \-\-auth
+        ...                               ${AUTH_CFG_STR}
+        ...                               \-\-tls.allowInsecure
+        ...                               \-\-pgsrv.port
+        ...                               5447
+        ...                               stdout=${CURDIR}${/}tmp${/}Stackql-MCP-Server-Reverse-Proxy-External-PG.txt
+        ...                               stderr=${CURDIR}${/}tmp${/}Stackql-MCP-Server-Reverse-Proxy-External-PG-stderr.txt
+    END
     Sleep         5s
 
 Parse MCP JSON Output
@@ -708,6 +726,51 @@ Concurrent psql and Reverse Proxy MCP HTTPS Server Query Tool
     ...                  stderr=${CURDIR}${/}tmp${/}Concurrent-psql-and-Reverse-Proxy-MCP-HTTPS-Server-Query-Tool-psql-stderr.txt
     Should Contain       ${psql_client_result.stdout}       cloudkms.googleapis.com
     Should Be Equal As Integers    ${psql_client_result.rc}    0
+
+Reverse Proxy MCP Returns SQL NULL As JSON Null
+    [Documentation]    Issue #951: the 9934 reverse_proxy server is backed by the
+    ...                external PostgreSQL; SQL NULL comes back as JSON null, not
+    ...                the scanned type's zero value ("", false or 0).
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pass Execution If    "${SHOULD_RUN_DOCKER_EXTERNAL_TESTS}" != "true"    Skipping docker tests in uncertain environment
+    Sleep         5s
+    ${result}=    Run Process          ${STACKQL_MCP_CLIENT_EXE}
+    ...                  exec
+    ...                  \-\-client\-type\=http
+    ...                  \-\-url\=http://127.0.0.1:9934
+    ...                  \-\-exec.action      run_select_query
+    ...                  \-\-exec.args        {"sql": "SELECT 1::int4 AS a, NULL::text AS t, NULL::bool AS b, NULL::int4 AS i;"}
+    ...                  stdout=${CURDIR}${/}tmp${/}Reverse-Proxy-MCP-Returns-SQL-NULL-As-JSON-Null.txt
+    ...                  stderr=${CURDIR}${/}tmp${/}Reverse-Proxy-MCP-Returns-SQL-NULL-As-JSON-Null-stderr.txt
+    Should Be Equal As Integers    ${result.rc}    0
+    ${parsed}=    Parse MCP JSON Output    ${result.stdout}
+    Length Should Be    ${parsed['rows']}    1
+    ${row}=    Set Variable    ${parsed['rows'][0]}
+    Should Be Equal As Integers    ${row['a']}    1
+    Should Be Equal    ${row['t']}    ${None}
+    Should Be Equal    ${row['b']}    ${None}
+    Should Be Equal    ${row['i']}    ${None}
+
+Reverse Proxy MCP Markdown Renders SQL NULL As Empty Cell
+    [Documentation]    Issue #951: in the default markdown text, SQL NULL from the
+    ...                reverse_proxy backend is an empty cell, not a zero value
+    ...                or <nil>.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pass Execution If    "${SHOULD_RUN_DOCKER_EXTERNAL_TESTS}" != "true"    Skipping docker tests in uncertain environment
+    Sleep         5s
+    ${result}=    Run Process          ${STACKQL_MCP_CLIENT_EXE}
+    ...                  exec
+    ...                  \-\-client\-type\=http
+    ...                  \-\-url\=http://127.0.0.1:9934
+    ...                  \-\-client\-cfg      {"prefer_text": true}
+    ...                  \-\-exec.action      run_select_query
+    ...                  \-\-exec.args        {"sql": "SELECT 1::int4 AS a, NULL::text AS t, NULL::bool AS b, NULL::int4 AS i;"}
+    ...                  stdout=${CURDIR}${/}tmp${/}Reverse-Proxy-MCP-Markdown-Renders-SQL-NULL-As-Empty-Cell.txt
+    ...                  stderr=${CURDIR}${/}tmp${/}Reverse-Proxy-MCP-Markdown-Renders-SQL-NULL-As-Empty-Cell-stderr.txt
+    Should Be Equal As Integers    ${result.rc}    0
+    Should Contain    ${result.stdout}    | a | b | i | t |
+    Should Contain    ${result.stdout}    | 1 |${SPACE}${SPACE}|${SPACE}${SPACE}|${SPACE}${SPACE}|
+    Should Not Contain    ${result.stdout}    <nil>
 
 MCP HTTPS Rejects Untrusted Certificate
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
