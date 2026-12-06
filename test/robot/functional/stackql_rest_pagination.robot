@@ -263,3 +263,32 @@ Cursor Request Token Encoding None Keeps Other Parameters Escaped
     ...    group_by\=project+id&page\=page_AAAA\=\=
     ...    timeout=120s
     ...    on_timeout=terminate
+
+Output Formats Emit A Complete Record Before The Next Page
+    [Template]    Output Is Visible Before Page Release
+    json     [{"name":"early"}                          ,{"name":"later"}]
+    jsonl    {"name":"early"}\n                         {"name":"later"}\n
+    csv      name\nearly\n                              later\n
+    text     name\nearly\n                              later\n
+    pptext   name\nearly\n                              later\n
+
+*** Keywords ***
+Output Is Visible Before Page Release
+    [Arguments]    ${format}    ${prefix}    ${suffix}
+    ${gate}=    Evaluate    "eager-" + uuid.uuid4().hex    modules=uuid
+    ${result}=    Run Stackql Exec With Gated Output
+    ...    http://127.0.0.1:${MOCKSERVER_PORT_NATIVE_TEST}/cursor/release/${gate}
+    ...    ${prefix}
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name from stackql_native_test.cursor.items where group_by \= '${gate}';
+    ...    stackql_output=${format}
+    ...    stdout=${CURDIR}${/}tmp${/}${gate}.out
+    ${expected}=    Set Variable    ${prefix}${suffix}
+    ${expected}=    Evaluate    $expected.rstrip(chr(10))
+    Should Be Equal    ${result.stdout}    ${expected}
