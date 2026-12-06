@@ -775,6 +775,8 @@ func textValue(value any) any {
 // backendInput carries the tunables for a streaming run. It is read once, at
 // construction, and only read thereafter.
 type backendInput interface {
+	getRecursiveRowsAhead() int
+	getRecursiveBatchSize() int
 	getBatchSize() int
 	getEndpoint() string
 	getFlushInterval() time.Duration
@@ -784,6 +786,8 @@ type backendInput interface {
 }
 
 type standardBackendInput struct {
+	recursiveRowsAhead    int
+	recursiveBatchSize    int
 	batchSize             int
 	endpoint              string
 	flushInterval         time.Duration
@@ -805,6 +809,7 @@ const CfgRawKey = "preview"
 // either form omnisdk does: a base URL for every service, or an object of
 // service to override. Both ride through as the string omnisdk parses.
 type previewCfgDTO struct {
+	RecursiveRowsAhead    int             `json:"recursiveRowsAhead"`
 	BatchSize             int             `json:"batchSize"`
 	FlushInterval         string          `json:"flushInterval"`
 	Endpoint              json.RawMessage `json:"endpoint"`
@@ -842,6 +847,8 @@ func Init(raw string) {
 
 func newBackendInput(cfg previewCfgDTO) backendInput {
 	rv := &standardBackendInput{
+		recursiveRowsAhead:    cfg.RecursiveRowsAhead,
+		recursiveBatchSize:    1,
 		batchSize:             defaultBatchSize,
 		endpoint:              cfg.endpoint(),
 		flushInterval:         defaultFlushInterval,
@@ -851,12 +858,17 @@ func newBackendInput(cfg previewCfgDTO) backendInput {
 	}
 	if cfg.BatchSize > 0 {
 		rv.batchSize = cfg.BatchSize
+		rv.recursiveBatchSize = cfg.BatchSize
 	}
 	if parsed, err := time.ParseDuration(cfg.FlushInterval); err == nil && parsed > 0 {
 		rv.flushInterval = parsed
 	}
 	return rv
 }
+
+func (b *standardBackendInput) getRecursiveRowsAhead() int { return b.recursiveRowsAhead }
+
+func (b *standardBackendInput) getRecursiveBatchSize() int { return b.recursiveBatchSize }
 
 func (b *standardBackendInput) getBatchSize() int { return b.batchSize }
 
