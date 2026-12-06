@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path"
 	"strings"
 	"sync"
@@ -693,17 +692,6 @@ func (hc *standardHandlerContext) Clone() HandlerContext {
 	return &rv
 }
 
-func getOutputFile(filename string) (*os.File, error) {
-	switch filename {
-	case "stdout":
-		return os.Stdout, nil
-	case "stderr":
-		return os.Stderr, nil
-	default:
-		return os.Create(filename)
-	}
-}
-
 func NewHandlerCtx(
 	cmdString string,
 	runtimeCtx dto.RuntimeCtx,
@@ -728,16 +716,19 @@ func NewHandlerCtx(
 	if !isOutwriter {
 		outFilePath := runtimeCtx.OutfilePath
 		if outFilePath == "" {
-			outFilePath = "stdout"
+			outFilePath = writer.StdOutStr
 		}
-		outWriter, fileErr = getOutputFile(outFilePath)
+		outWriter, fileErr = writer.GetOutputWriter(outFilePath)
 		if fileErr != nil {
 			return nil, fileErr
 		}
 	}
 	if !isOutErrWriter {
-		outErrPath := writer.StdErrStr
-		outErrWriter, fileErr = getOutputFile(outErrPath)
+		errFilePath := runtimeCtx.ErrfilePath
+		if errFilePath == "" {
+			errFilePath = writer.StdErrStr
+		}
+		outErrWriter, fileErr = writer.GetOutputWriter(errFilePath)
 		if fileErr != nil {
 			return nil, fileErr
 		}

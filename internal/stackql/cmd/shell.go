@@ -121,7 +121,8 @@ var shellCmd = &cobra.Command{
 
 		outfile, _ := writer.GetDecoratedOutputWriter(runtimeCtx.OutfilePath, cd)
 
-		outErrFile, _ := writer.GetDecoratedOutputWriter(writer.StdErrStr, cd)
+		outErrFile, err := writer.GetDecoratedOutputWriter(runtimeCtx.ErrfilePath, cd)
+		iqlerror.PrintErrorAndExitOneIfError(err)
 
 		var sb strings.Builder
 		fmt.Fprintln(outErrFile, getShellIntroLong())
