@@ -514,3 +514,32 @@ func TestBackendExpressionQuoting(t *testing.T) {
 		}
 	}
 }
+
+// GHSA-gcjr-x98h-76gh: a quoted provider identifier must not let the bundle
+// directory escape the document root.
+func TestDocRootRejectsBundleEscapingDocumentRoot(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{
+		filepath.Join(dir, "src", "fixture", "v1"),
+		filepath.Join(dir, "evil", "v1"),
+	} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "provider.yaml"), []byte("id: x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := &stagingTestCtx{runtime: dto.RuntimeCtx{ApplicationFilesRootPath: dir}}
+	if root, err := docRoot(ctx, "fixture"); err != nil || root != filepath.Join(dir, "src", "fixture", "v1") {
+		t.Fatalf("docRoot(fixture) = %q, %v", root, err)
+	}
+	for _, bundle := range []string{
+		"../evil", UnstablePrefix + "../evil", "..", ".", "fixture/../../evil", `..\evil`,
+		"/etc", `C:\evil`, "c:evil", "fix*", "fixture/v1",
+	} {
+		if root, err := docRoot(ctx, bundle); err == nil {
+			t.Errorf("docRoot(%q) = %q, want an error", bundle, root)
+		}
+	}
+}

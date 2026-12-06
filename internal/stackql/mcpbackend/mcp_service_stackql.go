@@ -33,6 +33,10 @@ const (
 	// methods that interpolate user-supplied identifiers reject these
 	// characters rather than substituting / escaping them.
 	forbiddenIdentifierCharacters string = " ;\\\t\r\n"
+	// forbiddenProviderCharacters additionally applies to the provider, which
+	// names a directory beneath the document root: quotes would let a caller
+	// smuggle in a quoted identifier carrying a path such as "../".
+	forbiddenProviderCharacters string = "\"'`/"
 )
 
 // serverBuildInfo carries the runtime + build-time metadata reported by the
@@ -112,8 +116,11 @@ func NewSimpleStackqlInterrogator() StackqlInterrogator {
 }
 
 // checkHierarchyIdentifiers stops a second statement riding in on an
-// interpolated hierarchy identifier.
+// interpolated hierarchy identifier, and a provider escaping the document root.
 func checkHierarchyIdentifiers(hI dto.HierarchyInput) error {
+	if strings.ContainsAny(hI.Provider, forbiddenProviderCharacters) || strings.Contains(hI.Provider, "..") {
+		return fmt.Errorf("forbidden characters in provider")
+	}
 	for _, identifier := range []string{hI.Provider, hI.Service, hI.Resource, hI.Method} {
 		if strings.ContainsAny(identifier, forbiddenIdentifierCharacters) {
 			return fmt.Errorf("forbidden characters in provider, service, resource or method")

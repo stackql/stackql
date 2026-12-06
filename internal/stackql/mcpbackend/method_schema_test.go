@@ -74,3 +74,27 @@ func TestDescribeMethodSerializesControlsForBothBackends(t *testing.T) {
 		t.Fatal("excessive depth accepted")
 	}
 }
+
+// GHSA-gcjr-x98h-76gh: the provider is interpolated unquoted, so a quoted
+// identifier carrying a path must be refused before it reaches the parser.
+func TestHierarchyToolsRejectPathCarryingProvider(t *testing.T) {
+	interrogator := mcpbackend.NewSimpleStackqlInterrogator()
+	for _, provider := range []string{`"stackql_unstable_../evil"`, "`../evil`", "'x'", "../evil", "a/b"} {
+		input := dto.HierarchyInput{Provider: provider, Service: "s", Resource: "r", Method: "m"}
+		if q, err := interrogator.GetShowServices(input, ""); err == nil {
+			t.Errorf("GetShowServices(%q) = %q, want an error", provider, q)
+		}
+		if q, err := interrogator.GetShowResources(input, ""); err == nil {
+			t.Errorf("GetShowResources(%q) = %q, want an error", provider, q)
+		}
+		if q, err := interrogator.GetShowMethods(input); err == nil {
+			t.Errorf("GetShowMethods(%q) = %q, want an error", provider, q)
+		}
+		if q, err := interrogator.GetDescribeMethod(input); err == nil {
+			t.Errorf("GetDescribeMethod(%q) = %q, want an error", provider, q)
+		}
+	}
+	if _, err := interrogator.GetShowServices(dto.HierarchyInput{Provider: "stackql_unstable_google"}, ""); err != nil {
+		t.Fatal(err)
+	}
+}

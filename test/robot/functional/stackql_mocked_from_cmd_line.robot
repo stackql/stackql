@@ -2235,6 +2235,20 @@ Google Compute Instance IAM Policy Show Insert Error
     ...    ${SHOW_INSERT_GOOGLE_COMPUTE_INSTANCE_IAM_POLICY_ERROR}
     ...    ${SHOW_INSERT_GOOGLE_COMPUTE_INSTANCE_IAM_POLICY_ERROR_EXPECTED}
 
+Show Services Rejects Document Provider Path Traversal
+    [Documentation]    GHSA-gcjr-x98h-76gh: a quoted provider identifier must not escape the document root.
+    Should Stackql Exec Inline Equal Stderr
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    SHOW SERVICES IN "stackql_unstable_../src/github";
+    ...    invalid provider name 'stackql_unstable_../src/github'
+    ...    stderr=${CURDIR}/tmp/Show-Services-Rejects-Document-Provider-Path-Traversal.tmp
+
 Registry List All
     Should StackQL Exec Inline Equal
     ...    ${STACKQL_EXE}
