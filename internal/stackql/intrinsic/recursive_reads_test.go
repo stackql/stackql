@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"runtime"
 	"runtime/metrics"
 	"strconv"
@@ -29,7 +31,40 @@ type recursiveProfileContext struct {
 func (c recursiveProfileContext) RecursiveMaterialize() bool           { return c.materialize }
 func (c recursiveProfileContext) GetExecutionContext() context.Context { return c.ctx }
 
+const recursiveHeapIsolationEnv = "STACKQL_TEST_RECURSIVE_HEAP_ISOLATED"
+
+// recursiveHeapIsolated reports whether the heap profile may run in this
+// process. The live heap metric is process-wide, so allocations and frees
+// by other tests in the same binary distort it. Outside an isolated
+// process this re-runs only the calling test in a fresh one and relays
+// its outcome.
+func recursiveHeapIsolated(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(recursiveHeapIsolationEnv) != "" {
+		return true
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe,
+		"-test.run=^"+t.Name()+"$", "-test.v", "-test.count=1", "-test.timeout=10m")
+	cmd.Env = append(os.Environ(), recursiveHeapIsolationEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	t.Logf("isolated run:\n%s", out)
+	if err != nil {
+		t.Fatalf("isolated run failed: %v", err)
+	}
+	if !bytes.Contains(out, []byte("--- PASS: "+t.Name()+" ")) {
+		t.Fatal("isolated run did not execute the heap profile")
+	}
+	return false
+}
+
 func TestRecursiveProviderQueryWorkingSetHeap(t *testing.T) {
+	if !recursiveHeapIsolated(t) {
+		return
+	}
 	t.Setenv("FIXTURE_TOKEN", "test-token")
 	// Keep per-processor HTTP and JSON pools comparable across test hosts.
 	previousProcs := runtime.GOMAXPROCS(2)
