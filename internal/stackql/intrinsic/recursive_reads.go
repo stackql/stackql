@@ -62,16 +62,19 @@ func planRecursiveRead(ctx queryContext, stmt sqlparser.SelectStatement, current
 	if len(clause.CTEs) == 0 {
 		firstSelect(main).With = nil
 	}
+	materialize, err := recursiveMainNeedsReplay(main, definition.Name.GetRawVal())
+	if err != nil {
+		return nil, nil, err
+	}
 	if _, err = recursiveReferences(main, definition.Name.GetRawVal(), address); err != nil {
 		return nil, nil, err
 	}
-	var outputs []string
-	independent := false
-	if session, configurable := ctx.(interface{ RecursiveIndependentWork() bool }); configurable {
-		independent = session.RecursiveIndependentWork()
+	if session, configurable := ctx.(interface{ RecursiveMaterialize() bool }); configurable {
+		materialize = materialize || session.RecursiveMaterialize()
 	}
+	var outputs []string
 	plan, err := recursion.WithQuery(omnisdk.RecursiveQueryOptions{
-		Address: address, Columns: columns, AllowIndependentWork: independent,
+		Address: address, Columns: columns, Materialize: materialize, RowsAhead: previewCfg.getRecursiveRowsAhead(),
 	}, func(relation omnisdk.Relation) (omnisdk.Plan, error) {
 		relations := withRecursiveRelation(inherited, newOrderedRelation(relation, names))
 		result, open, planErr := planStatementRead(ctx, main, current, depth+1, relations)
@@ -87,6 +90,46 @@ func planRecursiveRead(ctx queryContext, stmt sqlparser.SelectStatement, current
 	return outputs, func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
 		return plan.Open(runCtx)
 	}, nil
+}
+
+// A CTE can be scanned through several references, including through a
+// derived CTE. A later recursive term may also reopen its inputs per iteration.
+func recursiveMainNeedsReplay(main sqlparser.SelectStatement, name string) (bool, error) {
+	directCount, referenceErr := recursiveReferences(main, name, "")
+	if referenceErr != nil || directCount != 1 {
+		return directCount > 1, referenceErr
+	}
+	first := firstSelect(main)
+	if first == nil || first.With == nil {
+		return false, nil
+	}
+	if first.With.Recursive {
+		index, err := findRecursiveDefinition(first.With)
+		if err != nil || index >= 0 {
+			return index >= 0, err
+		}
+	}
+	clause := first.With
+	first.With = nil
+	defer func() { first.With = clause }()
+	for i, definition := range clause.CTEs {
+		alias := definition.Name.GetRawVal()
+		references, err := recursiveReferences(main, alias, "")
+		if err != nil {
+			return true, nil
+		}
+		for _, later := range clause.CTEs[i+1:] {
+			count, laterErr := recursiveReferences(later.Select, alias, "")
+			if laterErr != nil {
+				return true, nil
+			}
+			references += count
+		}
+		if references > 1 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func findRecursiveDefinition(clause *sqlparser.With) (int, error) {
@@ -214,7 +257,12 @@ func attachRecursiveScope(stmt sqlparser.SelectStatement, prior []*sqlparser.Com
 func recursiveReferences(stmt sqlparser.SelectStatement, name, address string) (int, error) {
 	count := 0
 	seen := map[*sqlparser.AliasedTableExpr]bool{}
+	first := firstSelect(stmt)
 	visit := func(node sqlparser.SQLNode) (bool, error) {
+		// The outer WITH definitions are traversed separately below.
+		if first != nil && first.With != nil && node == first.With {
+			return false, nil
+		}
 		table, ok := node.(*sqlparser.AliasedTableExpr)
 		if !ok || seen[table] {
 			return true, nil
@@ -237,7 +285,7 @@ func recursiveReferences(stmt sqlparser.SelectStatement, name, address string) (
 		}
 		return false, nil
 	}
-	prior, err := recursiveReferencesInDefinitions(firstSelect(stmt), name, address)
+	prior, err := recursiveReferencesInDefinitions(first, name, address)
 	if err != nil {
 		return 0, err
 	}

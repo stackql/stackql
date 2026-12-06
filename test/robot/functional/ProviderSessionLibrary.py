@@ -24,6 +24,7 @@ class ProviderSessionLibrary:
         self.iac_calls = []
         self.recursive_calls = []
         self.recursive_gate = threading.Barrier(2)
+        self.recursive_output_gate = None
         self.iac_widgets = {}
         self.concurrent_gate = None
         self.env = os.environ.copy()
@@ -44,6 +45,10 @@ class ProviderSessionLibrary:
                             owner.recursive_gate.wait(timeout=5)
                         except threading.BrokenBarrierError:
                             self.send_error(500, "recursive requests did not run concurrently")
+                            return
+                    if parent in ("a", "b") and owner.recursive_output_gate is not None:
+                        if not owner.recursive_output_gate.wait(timeout=8):
+                            self.send_error(500, "dependent rows did not reach stdout during recursion")
                             return
                     children = {"root": ["a", "b"], "a": ["c"], "b": ["c"], "c": ["a"]}
                     self.iac_response([{"id": child} for child in children[parent]])
@@ -784,7 +789,7 @@ esac
         assert result.returncode != 0 and "inputs_file:" in result.stderr, result.stderr
         assert len(self.calls) == before, "provider called before inputs loaded"
 
-    def recursive_provider_cte(self, sql):
+    def install_recursive_provider(self):
         path = self.root / "registry/src/widgets/v00.00.00000/services/things.yaml"
         doc = json.loads(path.read_text())
         reference = "#/components/x-stackQL-resources/folders/methods/list"
@@ -804,9 +809,46 @@ esac
         path.write_text(json.dumps(doc))
         auth = ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_IAC_FIXTURE_TOKEN"}})]
         self.env["ROBOT_IAC_FIXTURE_TOKEN"] = "recursive-fixture"
+        return auth
+
+    def recursive_provider_cte(self, sql):
+        self.recursive_calls.clear()
+        auth = self.install_recursive_provider()
         result = json.loads(self.run_sql(sql, [], auth).stdout)
         assert sorted(row["id"] for row in result) == ["a", "b", "c", "root"], result
         assert sorted(self.recursive_calls) == ["a", "b", "c", "root"], self.recursive_calls
+
+    def recursive_provider_rows_stream(self, sql):
+        auth = self.install_recursive_provider()
+        flags = self.flags + auth + ["--output", "jsonl"]
+        first_row = threading.Event()
+        self.recursive_output_gate = first_row
+        rows = []
+        try:
+            with tempfile.TemporaryFile(mode="w+") as errors, subprocess.Popen(
+                self.prefix + ["exec", sql] + flags, stdout=subprocess.PIPE, stderr=errors,
+                text=True, env=self.env,
+            ) as process:
+                def read_rows():
+                    for line in process.stdout:
+                        row = json.loads(line)
+                        rows.append(row["id"])
+                        if row["id"] in ("a", "b"):
+                            first_row.set()
+
+                reader = threading.Thread(target=read_rows)
+                reader.start()
+                try:
+                    status = process.wait(timeout=25)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                    reader.join()
+                errors.seek(0)
+                assert status == 0, errors.read()
+        finally:
+            self.recursive_output_gate = None
+        assert sorted(rows) == ["a", "b", "c", "root"], rows
 
     def multiple_recursive_ctes_feed_union(self, sql):
         rows = json.loads(self.run_sql(sql, []).stdout)

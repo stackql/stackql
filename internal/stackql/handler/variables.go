@@ -92,7 +92,7 @@ func (hc *standardHandlerContext) ResolveVariables(statement sqlparser.Statement
 	for name, path := range paths {
 		key := strings.TrimPrefix(path, "variables.")
 		value, exists := state.variables[key]
-		if path == "variables."+recursiveIndependentVariable && !exists {
+		if path == "variables."+recursiveMaterializeVariable && !exists {
 			value, exists = false, true
 		}
 		if exists {
@@ -212,7 +212,7 @@ func (hc *standardHandlerContext) setSessionVariable(path string, rhs any) error
 	if err := decoder.Decode(&value); err != nil {
 		return err
 	}
-	if name == recursiveIndependentVariable {
+	if name == recursiveMaterializeVariable {
 		if _, boolean := value.(bool); !boolean {
 			return fmt.Errorf("%s requires a boolean", name)
 		}
@@ -227,12 +227,12 @@ func (hc *standardHandlerContext) setSessionVariable(path string, rhs any) error
 	return nil
 }
 
-const recursiveIndependentVariable = "recursive_allow_independent_work"
+const recursiveMaterializeVariable = "recursive_materialize"
 
-func (hc *standardHandlerContext) RecursiveIndependentWork() bool {
+func (hc *standardHandlerContext) RecursiveMaterialize() bool {
 	state := hc.providerSessionState()
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	enabled, _ := state.variables[recursiveIndependentVariable].(bool)
+	enabled, _ := state.variables[recursiveMaterializeVariable].(bool)
 	return enabled
 }

@@ -264,15 +264,20 @@ SELECT n FROM nums;
 ```
 
 A run allows up to 1,024 recursive iterations and examines at most 100,000
-candidate rows, including duplicates. The whole main query waits for
-recursion by default. When reads and effects can safely overlap, the
-session can allow independent main-query work to start sooner.
+candidate rows, including duplicates. A single scan streams by default.
+Queries that require replay materialize the CTE. Set the session option
+below to wait for successful recursion before starting the main query.
 
 ```sql
-SELECT $recursive_allow_independent_work AS enabled;
-SET recursive_allow_independent_work = true;
-UNSET recursive_allow_independent_work;
+SELECT $recursive_materialize AS enabled;
+SET recursive_materialize = true;
+UNSET recursive_materialize;
 ```
+
+For streaming recursive queries, `--preview '{"recursiveRowsAhead": 4}'`
+sets per-stage read-ahead to four rows. The default is one row per stage.
+The existing `batchSize` setting controls result batching and also defaults
+to one row for recursive statements.
 
 ### Traverse Google folders and list buckets by project
 

@@ -125,7 +125,10 @@ Recursive Provider CTE Follows A Cycle With Concurrent Requests
     Recursive Provider CTE    WITH RECURSIVE asset_walk(id) AS (SELECT 'root' AS id UNION SELECT f.id FROM asset_walk t JOIN widgets.things.folders f ON f.parent = t.id), inventory AS (SELECT id FROM asset_walk) SELECT id FROM inventory;
 
 Recursive Main Work Option Is Readable And Resettable
-    Recursive Option Round Trips    SELECT $recursive_allow_independent_work AS enabled; SET recursive_allow_independent_work = true; SELECT $recursive_allow_independent_work AS enabled; UNSET recursive_allow_independent_work; SELECT $recursive_allow_independent_work AS enabled;
+    Recursive Option Round Trips    SELECT $recursive_materialize AS enabled; SET recursive_materialize = true; SELECT $recursive_materialize AS enabled; UNSET recursive_materialize; SELECT $recursive_materialize AS enabled;
+
+Recursive Provider CTE Emits Dependent Rows Before The Next Frontier Completes
+    Recursive Provider Rows Stream    WITH RECURSIVE asset_walk(id) AS (SELECT 'root' AS id UNION SELECT f.id FROM asset_walk t JOIN widgets.things.folders f ON f.parent = t.id), inventory AS (SELECT id FROM asset_walk) SELECT id FROM inventory;
 
 Multiple Recursive CTEs Feed Both Union Branches
     Multiple Recursive CTEs Feed Union    WITH RECURSIVE seq_a(n) AS (SELECT 1 AS n UNION ALL SELECT n + 1 AS n FROM seq_a WHERE n < 2), seq_b(n) AS (SELECT 11 AS n UNION ALL SELECT n + 1 AS n FROM seq_b WHERE n < 12), left_inventory AS (SELECT n FROM seq_a), right_inventory AS (SELECT n FROM seq_b) SELECT n FROM left_inventory UNION ALL SELECT n FROM right_inventory;

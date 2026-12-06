@@ -174,7 +174,11 @@ func statementReadFunc(ctx queryContext, stmt sqlparser.SelectStatement) func() 
 		if openErr != nil {
 			return internaldto.NewErroneousExecutorOutput(openErr)
 		}
-		stream := &rowStream{rows: rows, batchSize: previewCfg.getBatchSize(), flushInterval: previewCfg.getFlushInterval(),
+		batchSize := previewCfg.getBatchSize()
+		if recursiveClause(stmt) != nil {
+			batchSize = previewCfg.getRecursiveBatchSize()
+		}
+		stream := &rowStream{rows: rows, batchSize: batchSize, flushInterval: previewCfg.getFlushInterval(),
 			table: sqldata.NewSQLTable(0, "union"), typCfg: ctx.GetTypingConfig(), outputs: names}
 		primed, readErr := newPrimedStream(stream)
 		if readErr != nil {
