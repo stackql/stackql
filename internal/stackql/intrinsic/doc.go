@@ -59,6 +59,17 @@ func bundleDir(label string) string {
 	return label
 }
 
+// isBundleDirName reports whether a provider bundle names exactly one directory
+// directly beneath the document root. The name comes from a (possibly quoted)
+// SQL identifier, so separators, "..", volume names and glob metacharacters
+// must not reach the filesystem.
+func isBundleDirName(dir string) bool {
+	if dir == "" || dir == "." || dir == ".." || !filepath.IsLocal(dir) {
+		return false
+	}
+	return !strings.ContainsAny(dir, "/\\:*?[]\x00")
+}
+
 // localDocRoot is where provider documents are read from, resolved exactly as
 // the canonical providers resolve it, so an unstable provider reads whatever
 // documents are already on disk rather than needing assets of its own.
@@ -82,7 +93,15 @@ func localDocRoot(runtimeCtx dto.RuntimeCtx) string {
 // name carries a dot ("googleapis.com") cannot be named that way.
 func docRoot(ctx queryContext, bundle string) (string, error) {
 	bundle = strings.TrimPrefix(providerAddress(ctx, bundle), UnstablePrefix)
-	root := filepath.Join(registryRoot(ctx), bundleDir(bundle))
+	dir := bundleDir(bundle)
+	if !isBundleDirName(dir) {
+		return "", fmt.Errorf("invalid provider name '%s%s'", UnstablePrefix, bundle)
+	}
+	registry := registryRoot(ctx)
+	root := filepath.Join(registry, dir)
+	if rel, relErr := filepath.Rel(registry, root); relErr != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("invalid provider name '%s%s'", UnstablePrefix, bundle)
+	}
 	matches, err := filepath.Glob(filepath.Join(root, "*", "provider.yaml"))
 	if err != nil || len(matches) == 0 {
 		return "", fmt.Errorf("no provider document for '%s%s' under '%s'", UnstablePrefix, bundle, root)
