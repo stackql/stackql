@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,7 +142,7 @@ func TestJSONLWriter_Write_PropagatesStreamError(t *testing.T) {
 func newBatchResult(t *testing.T, start, count int) sqldata.ISQLResult {
 	t.Helper()
 	columns := []sqldata.ISQLColumn{
-		sqldata.NewSQLColumn(sqldata.NewSQLTable(0, ""), "id", 0, 25, 1024, 0, "text"),
+		sqldata.NewSQLColumn(sqldata.NewSQLTable(0, ""), "id", 0, 25, 1024, 0, "TextFormat"),
 	}
 	rows := make([]sqldata.ISQLRow, 0, count)
 	for i := start; i < start+count; i++ {
@@ -205,5 +206,62 @@ func TestJSONWriter_Write_RetainsCompletedRowsOnStreamFailure(t *testing.T) {
 	}
 	if rows[0]["id"] != "row-0" || rows[1]["id"] != "row-1" {
 		t.Fatalf("partial rows were not retained in order: %v", rows)
+	}
+}
+
+type recordTrackingWriter struct {
+	records []string
+	events  []string
+}
+
+func (w *recordTrackingWriter) Write(p []byte) (int, error) {
+	w.records = append(w.records, string(p))
+	w.events = append(w.events, "write")
+	return len(p), nil
+}
+
+func (w *recordTrackingWriter) Flush() error {
+	w.events = append(w.events, "flush")
+	return nil
+}
+
+func TestOutputWritesCompleteRecordsAndFlushes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		format string
+		first  string
+		second string
+		want   []string
+	}{
+		{"json", "json", "row-0", "row-1", []string{`[{"id":"row-0"}`, `,{"id":"row-1"}`, "]"}},
+		{"jsonl", "jsonl", "row-0", "row-1", []string{"{\"id\":\"row-0\"}\n", "{\"id\":\"row-1\"}\n"}},
+		{"csv", "csv", "a\nb", "row-1", []string{"id\n", "\"a\nb\"\n", "row-1\n"}},
+		{"text", "text", "row-0", "row-1", []string{"id\n", "row-0\n", "row-1\n"}},
+		{"pptext", "pptext", "row-0", "row-1", []string{"id\n", "row-0\n", "row-1\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := &recordTrackingWriter{}
+			writer, err := GetOutputWriter(target, io.Discard, internaldto.OutputContext{
+				RuntimeContext: dto.RuntimeCtx{OutputFormat: tc.format, Delimiter: ","},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			columns := newBatchResult(t, 0, 0).GetColumns()
+			stream := &batchedStream{batches: []sqldata.ISQLResult{
+				sqldata.NewSQLResult(columns, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{tc.first})}),
+				sqldata.NewSQLResult(columns, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{tc.second})}),
+			}}
+			if err := writer.Write(stream); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(target.records, tc.want) {
+				t.Fatalf("writes = %q, want %q", target.records, tc.want)
+			}
+			wantEvents := strings.Repeat("write flush ", len(tc.want))
+			if strings.Join(target.events, " ")+" " != wantEvents {
+				t.Fatalf("events = %v, want %s", target.events, wantEvents)
+			}
+		})
 	}
 }

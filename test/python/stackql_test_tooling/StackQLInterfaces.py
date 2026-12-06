@@ -7,6 +7,7 @@ import re
 import sys
 import time
 import typing
+from urllib.request import Request, urlopen
 from types import SimpleNamespace
 
 from robot.api.deco import keyword, library
@@ -1117,6 +1118,40 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
         f'output arrived over {spread:.3f}s, under the {min_spread_seconds}s expected for a '
         f'streamed result; rows are probably being buffered'
       )
+
+  @keyword
+  def run_stackql_exec_with_gated_output(self, release_url, expected_prefix, *args, **cfg):
+    """Check complete stdout records while the mock holds back the last page."""
+    stdout_path = cfg["stdout"]
+    handle = self._run_stackql_exec_command(*args, start_only=True, **cfg)
+    released = False
+    try:
+      # Leave time for release and process cleanup within the Robot timeout.
+      deadline = time.monotonic() + 100
+      actual = ""
+      while self.is_process_running(handle) and time.monotonic() < deadline:
+        if os.path.exists(stdout_path):
+          with open(stdout_path, encoding="utf-8") as output:
+            actual = output.read()
+          if actual == expected_prefix:
+            break
+        time.sleep(0.05)
+      else:
+        raise AssertionError(f"expected complete output before page release: {expected_prefix!r}, got {actual!r}")
+      with urlopen(Request(release_url, method="POST"), timeout=5):
+        released = True
+      result = self.wait_for_process(handle, timeout=20, on_timeout="terminate")
+      self.should_be_equal_as_integers(result.rc, 0)
+      return result
+    finally:
+      if not released:
+        try:
+          with urlopen(Request(release_url, method="POST"), timeout=5):
+            pass
+        except OSError:
+          pass
+      if self.is_process_running(handle):
+        self.terminate_process(handle)
 
   @keyword
   def should_stackql_exec_inline_jsonl_set_equal(

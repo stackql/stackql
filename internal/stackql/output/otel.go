@@ -127,13 +127,7 @@ func (s writerSink) Record(_ context.Context, payload any) error {
 	if err != nil {
 		return err
 	}
-	if _, err = s.writer.Write(append(b, '\n')); err != nil {
-		return err
-	}
-	if flusher, ok := s.writer.(writeFlusher); ok {
-		return flusher.Flush()
-	}
-	return nil
+	return writeRecord(s.writer, append(b, '\n'))
 }
 
 func (writerSink) Close() error { return nil }

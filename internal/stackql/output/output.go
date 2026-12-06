@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgtype"
 	"github.com/stackql/stackql/internal/stackql/constants"
@@ -156,49 +158,62 @@ type PrettyWriter struct {
 	errWriter io.Writer
 }
 
-// writeRowsFromResult collects the rows of every batch in the stream and
-// writes them as one JSON array, so that a result read in several batches
-// is still one valid JSON document.
-func (jw *JSONWriter) writeRowsFromResult(res sqldata.ISQLResultStream) error {
-	var allRows []map[string]interface{}
-	for {
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if r != nil {
-			rowsArr := r.ToArr()
-			if allRows == nil {
-				allRows = rowsArr
-			} else {
-				allRows = append(allRows, rowsArr...)
-			}
-		}
-		if err != nil {
-			jw.writeRows(allRows) //nolint:errcheck // output stream is not critical
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
-		}
+// writeRecord publishes a fully encoded record before the next record is read.
+func writeRecord(w io.Writer, record []byte) error {
+	n, err := w.Write(record)
+	if err != nil {
+		return err
 	}
-}
-
-func (jw *JSONWriter) writeRows(rows []map[string]interface{}) error {
-	var retVal error
-	jsonBytes, jsonErr := json.Marshal(rows)
-	bytesWritten, writeErr := jw.writer.Write(jsonBytes)
-	//nolint:gocritic // acceptable
-	if jsonErr != nil {
-		retVal = jsonErr
-	} else if writeErr != nil {
-		retVal = writeErr
-	} else if bytesWritten != len(jsonBytes) {
-		retVal = errors.New("incorrect number of bytes written")
+	if n != len(record) {
+		return io.ErrShortWrite
 	}
-	return retVal
+	if flusher, ok := w.(writeFlusher); ok {
+		return flusher.Flush()
+	}
+	return nil
 }
 
 func (jw *JSONWriter) Write(res sqldata.ISQLResultStream) error {
-	return jw.writeRowsFromResult(res)
+	prefix := byte('[')
+	for {
+		result, readErr := res.Read()
+		if result != nil {
+			for _, row := range result.ToArr() {
+				encoded, err := json.Marshal(row)
+				if err != nil {
+					return errors.Join(err, jw.finish(prefix))
+				}
+				record := append([]byte{prefix}, encoded...)
+				if writeErr := writeRecord(jw.writer, record); writeErr != nil {
+					return writeErr
+				}
+				prefix = ','
+			}
+		}
+		if readErr != nil {
+			closeErr := jw.finish(prefix)
+			if errors.Is(readErr, io.EOF) {
+				return closeErr
+			}
+			return errors.Join(readErr, closeErr)
+		}
+	}
+}
+
+func (jw *JSONWriter) finish(prefix byte) error {
+	if prefix == '[' {
+		// Preserve the existing representation of an empty result.
+		return writeRecord(jw.writer, []byte("null"))
+	}
+	return writeRecord(jw.writer, []byte("]"))
+}
+
+func (jw *JSONWriter) writeRows(rows []map[string]interface{}) error {
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return writeRecord(jw.writer, encoded)
 }
 
 func (jw *JSONWriter) WriteError(err error, errorPresentation string) error {
@@ -216,18 +231,17 @@ func (jw *JSONWriter) WriteError(err error, errorPresentation string) error {
 
 func (jw *JSONLWriter) writeRowsFromResult(res sqldata.ISQLResultStream) error {
 	for {
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				rowsArr := r.ToArr()
-				return jw.writeRows(rowsArr)
-			}
-			return err
+		result, readErr := res.Read()
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return readErr
 		}
-		rowsArr := r.ToArr()
-		if err = jw.writeRows(rowsArr); err != nil {
-			return err
+		if result != nil {
+			if err := jw.writeRows(result.ToArr()); err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
 		}
 	}
 }
@@ -238,17 +252,8 @@ func (jw *JSONLWriter) writeRows(rows []map[string]interface{}) error {
 		if jsonErr != nil {
 			return jsonErr
 		}
-		bytesWritten, writeErr := jw.writer.Write(append(jsonBytes, '\n'))
-		if writeErr != nil {
-			return writeErr
-		}
-		if bytesWritten != len(jsonBytes)+1 {
-			return errors.New("incorrect number of bytes written")
-		}
-		if flusher, ok := jw.writer.(writeFlusher); ok {
-			if flushErr := flusher.Flush(); flushErr != nil {
-				return flushErr
-			}
+		if err := writeRecord(jw.writer, append(jsonBytes, '\n')); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -384,219 +389,141 @@ func tabulateResults(r sqldata.ISQLResult, ci *pgtype.ConnInfo) ([][]string, err
 	return retVal, nil
 }
 
-//nolint:gocognit // acceptable
+func formatRow(columns []sqldata.ISQLColumn, row sqldata.ISQLRow, ci *pgtype.ConnInfo) ([]string, error) {
+	decoded, err := decodeRow(columns, row, ci)
+	if err != nil || decoded == nil {
+		return nil, err
+	}
+	record := make([]string, len(decoded))
+	for i, value := range decoded {
+		record[i] = string(value)
+	}
+	return record, nil
+}
+
+func writeResultBatches(res sqldata.ISQLResultStream, write func(sqldata.ISQLResult) error) error {
+	for {
+		result, readErr := res.Read()
+		if result != nil {
+			if err := write(result); err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
+func writeFormattedRows(result sqldata.ISQLResult, ci *pgtype.ConnInfo, write func([]string) error) error {
+	columns := result.GetColumns()
+	for _, raw := range result.GetRows() {
+		row, decodeErr := formatRow(columns, raw, ci)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if row != nil {
+			if err := write(row); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (tw *AbstractTabularWriter) writeRows(
+	res sqldata.ISQLResultStream, writeHeader, writeRow func([]string) error,
+) error {
+	headerWritten := tw.outputCtx.RuntimeContext.CSVHeadersDisable
+	return writeResultBatches(res, func(result sqldata.ISQLResult) error {
+		if !headerWritten {
+			if err := writeHeader(tw.getHeader(result)); err != nil {
+				return err
+			}
+			headerWritten = true
+		}
+		return writeFormattedRows(result, tw.ci, writeRow)
+	})
+}
+
+func newCSVRecordWriter(writer io.Writer, delimiter string) func([]string) error {
+	var record bytes.Buffer
+	encoder := csv.NewWriter(&record)
+	if delimiter != "" {
+		encoder.Comma, _ = utf8.DecodeRuneInString(delimiter)
+	}
+	return func(fields []string) error {
+		if err := encoder.Write(fields); err != nil {
+			return err
+		}
+		encoder.Flush()
+		if err := encoder.Error(); err != nil {
+			return err
+		}
+		err := writeRecord(writer, record.Bytes())
+		record.Reset()
+		return err
+	}
+}
+
 func (csvw *CSVWriter) Write(res sqldata.ISQLResultStream) error {
-	var isHeaderRead bool
-	var w *csv.Writer
-	for {
-		var rowsArr [][]string
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if err != nil { //nolint:nestif // acceptable
-			if errors.Is(err, io.EOF) {
-				if !isHeaderRead {
-					header := csvw.getHeader(r)
-					w = csv.NewWriter(csvw.writer)
-					w.Comma = rune(csvw.outputCtx.RuntimeContext.Delimiter[0])
-					if !csvw.outputCtx.RuntimeContext.CSVHeadersDisable {
-						w.Write(header) //nolint:errcheck // output stream is not critical
-					}
-					isHeaderRead = true //nolint:ineffassign,wastedassign // looks false +ve
-				}
-				rowsArr, err = tabulateResults(r, csvw.ci)
-				for _, rs := range rowsArr {
-					w.Write(rs) //nolint:errcheck // output stream is not critical
-				}
-				w.Flush()
-				if err != nil {
-					return err
-				}
-				return w.Error()
-			}
-			if w != nil {
-				w.Flush()
-			}
-			return err
-		}
-		if !isHeaderRead {
-			header := csvw.getHeader(r)
-			w = csv.NewWriter(csvw.writer)
-			w.Comma = rune(csvw.outputCtx.RuntimeContext.Delimiter[0])
-			if !csvw.outputCtx.RuntimeContext.CSVHeadersDisable {
-				w.Write(header) //nolint:errcheck // output stream is not critical
-			}
-			isHeaderRead = true
-		}
-		rowsArr, err = tabulateResults(r, csvw.ci)
-		for _, rs := range rowsArr {
-			w.Write(rs) //nolint:errcheck // output stream is not critical
-		}
-		if err != nil {
-			w.Flush()
-			return err
-		}
-	}
+	write := newCSVRecordWriter(csvw.writer, csvw.outputCtx.RuntimeContext.Delimiter)
+	return csvw.writeRows(res, write, write)
 }
 
-//nolint:gocognit // acceptable
+func writeTextRecord(w io.Writer, fields []string) error {
+	return writeRecord(w, []byte(strings.Join(fields, ",")+"\n"))
+}
+
 func (rw *RawWriter) Write(res sqldata.ISQLResultStream) error {
-	var isHeaderRead bool
-	var w io.Writer
-	for {
-		var rowsArr [][]string
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if err != nil { //nolint:nestif // acceptable
-			if errors.Is(err, io.EOF) {
-				if !isHeaderRead {
-					header := rw.getHeader(r)
-					w = rw.writer
-					if !rw.outputCtx.RuntimeContext.CSVHeadersDisable {
-						//nolint:errcheck // output stream is not critical
-						w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(header, ","), fmt.Sprintln(""))))
-					}
-					isHeaderRead = true //nolint:ineffassign,wastedassign // looks false +ve
-				}
-				rowsArr, err = tabulateResults(r, rw.ci)
-				for _, rs := range rowsArr {
-					//nolint:errcheck // output stream is not critical
-					w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(rs, ","), fmt.Sprintln(""))))
-				}
-				return err
-			}
-			return err
-		}
-		if !isHeaderRead {
-			header := rw.getHeader(r)
-			w = rw.writer
-			if !rw.outputCtx.RuntimeContext.CSVHeadersDisable {
-				//nolint:errcheck // output stream is not critical
-				w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(header, ","), fmt.Sprintln(""))))
-			}
-			isHeaderRead = true
-		}
-		rowsArr, err = tabulateResults(r, rw.ci)
-		for _, rs := range rowsArr {
-			//nolint:errcheck // output stream is not critical
-			w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(rs, ","), fmt.Sprintln(""))))
-		}
-		if err != nil {
-			return err
-		}
-	}
+	write := func(fields []string) error { return writeTextRecord(rw.writer, fields) }
+	return rw.writeRows(res, write, write)
 }
 
-//nolint:gocognit // acceptable
 func (rw *PrettyWriter) Write(res sqldata.ISQLResultStream) error {
-	var isHeaderRead bool
-	var w io.Writer
-	for {
-		var rowsArr [][]string
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if err != nil { //nolint:nestif // acceptable
-			if errors.Is(err, io.EOF) {
-				if !isHeaderRead {
-					header := rw.getHeader(r)
-					w = rw.writer
-					if !rw.outputCtx.RuntimeContext.CSVHeadersDisable {
-						//nolint:errcheck // output stream is not critical
-						w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(header, ","), fmt.Sprintln(""))))
-					}
-					isHeaderRead = true //nolint:ineffassign,wastedassign // looks false +ve
-				}
-				rowsArr, err = tabulateResults(r, rw.ci)
-				for _, rs := range rowsArr {
-					rowSlice := make([]string, len(rs))
-					for i, c := range rs {
-						s := c
-						b, bErr := iqlutil.PrettyPrintSomeJSON([]byte(s))
-						if bErr != nil {
-							rowSlice[i] = s
-							continue
-						}
-						rowSlice[i] = string(b)
-					}
-					//nolint:errcheck // output stream is not critical
-					w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(rowSlice, ","), fmt.Sprintln(""))))
-				}
-				return err
+	header := func(fields []string) error { return writeTextRecord(rw.writer, fields) }
+	return rw.writeRows(res, header, func(row []string) error {
+		for i, field := range row {
+			if pretty, err := iqlutil.PrettyPrintSomeJSON([]byte(field)); err == nil {
+				row[i] = string(pretty)
 			}
-			return err
 		}
-		if !isHeaderRead {
-			header := rw.getHeader(r)
-			w = rw.writer
-			if !rw.outputCtx.RuntimeContext.CSVHeadersDisable {
-				//nolint:errcheck // output stream is not critical
-				w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(header, ","), fmt.Sprintln(""))))
-			}
-			isHeaderRead = true
-		}
-		rowsArr, err = tabulateResults(r, rw.ci)
-		for _, rs := range rowsArr {
-			rowSlice := make([]string, len(rs))
-			for i, c := range rs {
-				s := c
-				b, bErr := iqlutil.PrettyPrintSomeJSON([]byte(s))
-				if bErr != nil {
-					rowSlice[i] = s
-					continue
-				}
-				rowSlice[i] = string(b)
-			}
-			//nolint:errcheck // output stream is not critical
-			w.Write([]byte(fmt.Sprintf("%s%s", strings.Join(rowSlice, ","), fmt.Sprintln(""))))
-		}
-		if err != nil {
-			return err
-		}
-	}
+		return writeTextRecord(rw.writer, row)
+	})
 }
 
 func (csvw *CSVWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(csvw.errWriter, err)
 	}
-	w := csv.NewWriter(csvw.writer)
-	//nolint:errcheck // output stream is not critical
-	w.Write(
-		[]string{
-			errorKey,
-		},
-	)
-	//nolint:errcheck // output stream is not critical
-	w.Write(
-		[]string{
-			err.Error(),
-		},
-	)
-	w.Flush()
-	return w.Error()
+	write := newCSVRecordWriter(csvw.writer, ",")
+	if writeErr := write([]string{errorKey}); writeErr != nil {
+		return writeErr
+	}
+	return write([]string{err.Error()})
 }
 
 func (rw *RawWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(rw.errWriter, err)
 	}
-	w := rw.writer
-	//nolint:errcheck // output stream is not critical
-	w.Write([]byte(fmt.Sprintf("%s%s", errorKey, fmt.Sprintln(""))))
-	//nolint:errcheck // output stream is not critical
-	w.Write([]byte(fmt.Sprintf("%s%s", err.Error(), fmt.Sprintln(""))))
-	return nil
+	if writeErr := writeTextRecord(rw.writer, []string{errorKey}); writeErr != nil {
+		return writeErr
+	}
+	return writeTextRecord(rw.writer, []string{err.Error()})
 }
 
 func (rw *PrettyWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(rw.errWriter, err)
 	}
-	w := rw.writer
-	//nolint:errcheck // output stream is not critical
-	w.Write([]byte(fmt.Sprintf("%s%s", errorKey, fmt.Sprintln(""))))
-	//nolint:errcheck // output stream is not critical
-	w.Write([]byte(fmt.Sprintf("%s%s", err.Error(), fmt.Sprintln(""))))
-	return nil
+	if writeErr := writeTextRecord(rw.writer, []string{errorKey}); writeErr != nil {
+		return writeErr
+	}
+	return writeTextRecord(rw.writer, []string{err.Error()})
 }
 
 func (tw *TableWriter) WriteError(err error, errorPresentation string) error {

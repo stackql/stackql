@@ -302,6 +302,56 @@ FROM project_inventory AS p
 JOIN google.storage.buckets AS b ON b.project = p.projectId;
 ```
 
+For example it may be useful to use environment variables and command line tools to generalise and boost effect:
+
+
+```bash
+
+## Confidential or private details can be taken from env
+stackql exec --output jsonl "
+SET orgId = '${_MY_GCP_ORG_ID:?Set _MY_GCP_ORG_ID first}';
+
+WITH RECURSIVE containers(parent_name) AS (
+  SELECT 'organizations/' || \$orgId AS parent_name
+  UNION
+  SELECT f.name
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.folders AS f ON f.parent = c.parent_name
+), project_inventory AS (
+  SELECT c.parent_name, p.projectId
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.projects AS p ON p.parent = c.parent_name
+)
+SELECT p.parent_name, p.projectId, b.name AS bucket_name
+FROM project_inventory AS p
+JOIN google.storage.buckets AS b ON b.project = p.projectId;
+"
+
+
+## We can silence notices and pretty print output
+stackql exec --output jsonl --errfile=/dev/null "
+SET orgId = '${_MY_GCP_ORG_ID:?Set _MY_GCP_ORG_ID first}';
+
+WITH RECURSIVE containers(parent_name) AS (
+  SELECT 'organizations/' || \$orgId AS parent_name
+  UNION
+  SELECT f.name
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.folders AS f ON f.parent = c.parent_name
+), project_inventory AS (
+  SELECT c.parent_name, p.projectId
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.projects AS p ON p.parent = c.parent_name
+)
+SELECT p.parent_name, p.projectId, b.name AS bucket_name,
+       b.location AS bucket_location
+FROM project_inventory AS p
+JOIN google.storage.buckets AS b ON b.project = p.projectId;
+" | jq .
+
+```
+
+
 For AWS Organizations, configure a provider alias for each organization
 used for account discovery. Configure an alias or role for each account
 used for bucket listing. A SQL row containing an account ID does not

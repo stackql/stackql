@@ -16,6 +16,7 @@ Run with:
 import base64
 import hashlib
 import re
+import threading
 
 from flask import Flask, Response, jsonify, request
 
@@ -317,8 +318,37 @@ def create_app() -> Flask:
         "page_BBBB==": (["C5", "C6"], None),
     }
 
+    cursor_gates = {}
+    cursor_gates_lock = threading.Lock()
+
+    @app.post("/cursor/release/<gate>")
+    def release_cursor(gate):
+        with cursor_gates_lock:
+            event = cursor_gates.get(gate)
+            if event is None:
+                return "", 404
+            event.set()
+        return "", 204
+
     @app.get("/cursor/items")
     def cursor_items():
+        group = request.args.get("group_by", "")
+        if group.startswith("eager-"):
+            if not request.args.get("page"):
+                with cursor_gates_lock:
+                    cursor_gates[group] = threading.Event()
+                return jsonify({"items": [{"name": "early"}], "next_page": "continue"})
+            with cursor_gates_lock:
+                event = cursor_gates.get(group)
+            if event is None:
+                return "", 404
+            try:
+                if not event.wait(timeout=125):
+                    return "", 504
+                return jsonify({"items": [{"name": "later"}]})
+            finally:
+                with cursor_gates_lock:
+                    cursor_gates.pop(group, None)
         # A percent-escaped cursor is rejected the way strict cursor parsers do.
         raw = _raw_query()
         raw_page = re.search(r"(?:^|&)page=([^&]*)", raw)
