@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	StdOutStr string = "stdout"
-	StdErrStr string = "stderr"
+	StdOutStr  string = "stdout"
+	StdErrStr  string = "stderr"
+	DevNullStr string = "/dev/null"
 )
 
 func GetOutputWriter(filename string) (io.Writer, error) {
@@ -19,6 +20,8 @@ func GetOutputWriter(filename string) (io.Writer, error) {
 		return os.Stdout, nil
 	case StdErrStr:
 		return os.Stderr, nil
+	case DevNullStr:
+		return io.Discard, nil
 	default:
 		return os.Create(filename)
 	}
@@ -31,7 +34,7 @@ func GetDecoratedOutputWriter(filename string, cd presentation.Driver) (io.Write
 	case StdErrStr:
 		return &StdStreamWriter{writer: os.Stderr, prezzoDriver: cd}, nil
 	default:
-		return os.Create(filename)
+		return GetOutputWriter(filename)
 	}
 }
 

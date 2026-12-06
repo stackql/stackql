@@ -100,3 +100,22 @@ func TestStdStreamWriter_Write(t *testing.T) {
 		})
 	}
 }
+
+func TestDevNullOutputWriter(t *testing.T) {
+	for name, open := range map[string]func(string) (io.Writer, error){
+		"plain": GetOutputWriter,
+		"decorated": func(destination string) (io.Writer, error) {
+			return GetDecoratedOutputWriter(destination, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink, err := open(DevNullStr)
+			require.NoError(t, err)
+			require.Equal(t, io.Discard, sink)
+			const message = "discard this"
+			n, err := io.WriteString(sink, message)
+			require.NoError(t, err)
+			assert.Equal(t, len(message), n)
+		})
+	}
+}

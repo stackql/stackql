@@ -42,6 +42,7 @@ const (
 	LogLevelStrKey                  string = "loglevel"
 	OAuth2Str                       string = "oauth2"
 	OutfilePathKey                  string = "outfile"
+	ErrfilePathKey                  string = "errfile"
 	OutputFormatKey                 string = "output"
 	ApplicationFilesRootPathKey     string = "approot"
 	ApplicationFilesRootPathModeKey string = "approotfilemode"

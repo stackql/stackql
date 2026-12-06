@@ -31,6 +31,7 @@ type RuntimeCtx struct {
 	InfilePath                   string
 	LogLevelStr                  string
 	OutfilePath                  string
+	ErrfilePath                  string
 	OutputFormat                 string
 	ApplicationFilesRootPath     string
 	ApplicationFilesRootPathMode uint32
@@ -169,6 +170,8 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		rc.UpstreamErrorCfgRaw = val
 	case OutfilePathKey:
 		rc.OutfilePath = val
+	case ErrfilePathKey:
+		rc.ErrfilePath = val
 	case OutputFormatKey:
 		rc.OutputFormat = val
 	case ApplicationFilesRootPathKey:
@@ -243,6 +246,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		InfilePath:                   rc.InfilePath,
 		LogLevelStr:                  rc.LogLevelStr,
 		OutfilePath:                  rc.OutfilePath,
+		ErrfilePath:                  rc.ErrfilePath,
 		OutputFormat:                 rc.OutputFormat,
 		ApplicationFilesRootPath:     rc.ApplicationFilesRootPath,
 		ApplicationFilesRootPathMode: rc.ApplicationFilesRootPathMode,

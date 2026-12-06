@@ -10,7 +10,47 @@ CSV Retains Rows Before A Decode Failure      csv
 Text Retains Rows Before A Decode Failure     text
 Pretty Text Retains Rows Before A Decode Failure    pptext
 
+Dev Null Outfile Silences Query Results
+    [Template]    NONE
+    ${result}=    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${EMPTY}
+    ...    {}
+    ...    SELECT 'visible without suppression' AS message;
+    ...    stackql_outfile=/dev/null
+    ...    timeout=120s    on_timeout=terminate
+    Should Be Empty    ${result.stdout}
+
+Dev Null Errfile Silences Diagnostics And Keeps Results
+    [Template]    NONE
+    ${sql}=    Set Variable    SELECT 'kept' AS message; SELECT * FROM missing_errfile_fixture;
+    ${default}=    Run Exec With Errfile    ${sql}    stderr
+    Should Contain    ${default.stderr}    missing_errfile_fixture
+    ${silenced}=    Run Exec With Errfile    ${sql}    /dev/null
+    Should Not Contain    ${silenced.stderr}    missing_errfile_fixture
+    Should Be Equal    ${silenced.stdout}    message\nkept
+
 *** Keywords ***
+Run Exec With Errfile
+    [Arguments]    ${sql}    ${destination}
+    ${result}=    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${EMPTY}
+    ...    {}
+    ...    ${sql}
+    ...    --errfile\=${destination}
+    ...    stackql_output=csv
+    ...    timeout=120s    on_timeout=terminate
+    RETURN    ${result}
+
 Exec Retains Row Before Decode Failure
     [Arguments]    ${format}
     # SQLite's numeric affinity permits the invalid text value to reach the output writer.
