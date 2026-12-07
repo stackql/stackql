@@ -19,6 +19,7 @@ type RuntimeCtx struct {
 	DryRunFlag                   bool
 	ErrorPresentation            string
 	ExecutionConcurrencyLimit    int
+	UnionConcurrencyLimit        int
 	HTTPLogEnabled               bool
 	HTTPMaxResults               int
 	HTTPPageLimit                int
@@ -136,6 +137,8 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		rc.ErrorPresentation = val
 	case ExecutionConcurrencyLimitKey:
 		retVal = setInt(&rc.ExecutionConcurrencyLimit, val)
+	case UnionConcurrencyLimitKey:
+		retVal = setInt(&rc.UnionConcurrencyLimit, val)
 	case HTTPLogEnabledKey:
 		retVal = setBool(&rc.HTTPLogEnabled, val)
 	case HTTPMaxResultsKey:
@@ -234,6 +237,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		DryRunFlag:                   rc.DryRunFlag,
 		ErrorPresentation:            rc.ErrorPresentation,
 		ExecutionConcurrencyLimit:    rc.ExecutionConcurrencyLimit,
+		UnionConcurrencyLimit:        rc.UnionConcurrencyLimit,
 		HTTPLogEnabled:               rc.HTTPLogEnabled,
 		HTTPMaxResults:               rc.HTTPMaxResults,
 		HTTPPageLimit:                rc.HTTPPageLimit,

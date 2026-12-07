@@ -11,6 +11,7 @@ import (
 	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
+	"github.com/stackql/stackql/internal/stackql/omnistaging"
 )
 
 // The host coordinates statement boundaries; provider reads are always SDK plans.
@@ -79,7 +80,14 @@ func planUnionRead(
 			return nil, nil, fmt.Errorf("UNION branches have different column counts")
 		}
 	}
+	stream := node.Limit == nil && len(node.OrderBy) == 0
+	for _, branch := range node.UnionSelects {
+		stream = stream && strings.EqualFold(branch.Type, "union all")
+	}
 	open := func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
+		if stream {
+			return openStreamingUnion(runCtx, names, opens), nil
+		}
 		return openUnionRead(ctx, runCtx, node, names, opens)
 	}
 	return names[0], open, nil
@@ -117,32 +125,27 @@ func openUnionRead(
 	if err != nil {
 		return nil, err
 	}
-	var statements []string
-	for i, open := range opens {
-		id, beginErr := manager.Begin(runCtx)
+	ids := make([]omnistaging.QueryID, len(opens))
+	defer func() {
+		for _, id := range ids {
+			if id != nil {
+				_ = manager.Release(context.WithoutCancel(runCtx), id) // Preserve the query outcome.
+			}
+		}
+	}()
+	err = runUnionBranches(runCtx, len(opens), func(branchCtx context.Context, i int) error {
+		id, beginErr := manager.Begin(branchCtx)
 		if beginErr != nil {
-			return nil, beginErr
+			return beginErr
 		}
-		defer manager.Release(context.WithoutCancel(runCtx), id) //nolint:errcheck // Preserve the query outcome.
-		rows, openErr := open(runCtx, nil)
-		if openErr != nil {
-			return nil, openErr
-		}
-		source := newOmniBatchSource(rows, names[i], previewCfg.getBatchSize())
-		first, readErr := source.Next(runCtx)
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			rows.Close()
-			return nil, readErr
-		}
-		source.pending = first
-		_, stageErr := manager.Stage(runCtx, id, stagedColumns(names[i], first), source)
-		rows.Close()
-		if stageErr != nil {
-			return nil, stageErr
-		}
-		if source.terminalErr != nil {
-			return nil, source.terminalErr
-		}
+		ids[i] = id
+		return stageUnionBranch(branchCtx, manager, id, names[i], opens[i])
+	})
+	if err != nil {
+		return nil, err
+	}
+	statements := make([]string, 0, 2*len(ids)-1)
+	for i, id := range ids {
 		if i > 0 {
 			statements = append(statements, strings.ToUpper(node.UnionSelects[i-1].Type))
 		}
@@ -162,6 +165,26 @@ func openUnionRead(
 	}
 	defer result.Close()
 	return materializeSQLRows(runCtx, result, names[0], nil)
+}
+
+func stageUnionBranch(
+	ctx context.Context, manager omnistaging.Manager, id omnistaging.QueryID, names []string, open derivedOpener,
+) error {
+	rows, err := open(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	source := newOmniBatchSource(rows, names, previewCfg.getBatchSize())
+	first, err := source.Next(ctx)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	source.pending = first
+	if _, err = manager.Stage(ctx, id, stagedColumns(names, first), source); err != nil {
+		return err
+	}
+	return source.terminalErr
 }
 
 func statementReadFunc(ctx queryContext, stmt sqlparser.SelectStatement) func() internaldto.ExecutorOutput {

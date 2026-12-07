@@ -265,21 +265,36 @@ Then, run test commands, such as:
 time ./stackql exec --cpuprofile=./select-disks-improved-05.profile --auth='{ "google": { "credentialsfilepath": "'${HOME}'/stackql/stackql-devel/cicd/keys/sa-key.json" }, "okta": { "credentialsfilepath": "'${HOME}'/stackql/stackql-devel/cicd/keys/okta-token.txt", "type": "api_key" } } ' "select name from google.compute.disks where project = 'lab-kr-network-01' and zone = 'australia-southeast1-a';"
 ```
 
-### Recursive CTE memory
+### Black-box profiling
 
-Build the test binary with `go test -c -o /tmp/stackql-recursive.test ./internal/stackql/intrinsic`.
-From `internal/stackql/intrinsic` so the loopback provider fixture is available, run
-`/usr/bin/time -l /tmp/stackql-recursive.test -test.v -test.run 'TestRecursiveProviderQueryWorkingSetHeap/materialize=false'`
-on macOS and read maximum resident set size and peak memory footprint in bytes. On Linux, use GNU
-`/usr/bin/time -v` with the same test arguments and read the peak in KiB.
+#### Start a mock (optional)
 
-The test samples Go's `/gc/heap/live:bytes` after collection at drained-page
-boundaries. Compare the pre-query baseline, the peaks in each half of the
-result, and the sample after the result stream closes. Look for initial
-growth, steady heap as more rows arrive, and a drop after close. Subtract
-the baseline from the largest sample and divide by the largest expanded
-page’s payload bytes. The streaming test caps this ratio at sixteen and uses
-materialization as a full-retention control.
+From the repo root, start the recursive provider mock and leave it running.
+
+```sh
+python3 test/robot/functional/ProviderSessionLibrary.py ./build/stackql
+```
+
+For this mock, save the following as `query.sql`.
+
+```sql
+WITH RECURSIVE walk(id, payload) AS (
+    SELECT id, payload FROM widgets.things.folders WHERE parent = 'profile-256-0'
+    UNION ALL
+    SELECT f.id, f.payload FROM walk w JOIN widgets.things.folders f ON f.parent = w.id
+)
+SELECT payload FROM walk;
+```
+
+#### Run the profile
+
+On Linux with GNU `time`, run the command printed by the mock. For a real provider, use your usual auth and registry options.
+
+```sh
+command time -v ./build/stackql exec "$(cat query.sql)" > /dev/null
+```
+
+Read **Maximum resident set size** in KiB. For the mock, compare `profile-16-0` and `profile-256-0`, then repeat with `SET recursive_materialize = true;` before the query.
 
 ## AWS HTTP request signing
 
