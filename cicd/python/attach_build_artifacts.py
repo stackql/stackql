@@ -9,8 +9,8 @@ release" steps of docs/stackql_release_process.md. For release vX.Y.Z it:
      commit that run built.
   2. Downloads the artifact zips exactly as GitHub stores them (the same bytes
      the Actions UI download gives): stackql_linux_amd64, stackql_linux_arm64,
-     amd64-artifact-deb and arm64-artifact-deb. The unsigned Windows zips are
-     downloaded too, for the Windows installer, but never uploaded.
+     amd64-artifact-deb and arm64-artifact-deb. The Windows artifacts are left
+     to build.ps1 in stackql/stackql-windows-installer, which downloads them.
   3. Writes a <asset>.sha256 sidecar for each asset (sha256sum format, the same
      as the .mcpb.sha256 sidecars).
   4. Uploads every asset and sidecar that is not already on the release. An
@@ -22,10 +22,10 @@ release" steps of docs/stackql_release_process.md. For release vX.Y.Z it:
 Requires the gh CLI, authenticated (gh auth login).
 
 Usage (from the repo root):
-  python cicd/python/attach_build_artifacts.py 0.12.778
-  python cicd/python/attach_build_artifacts.py v0.12.778 --dry-run
-  python cicd/python/attach_build_artifacts.py 0.12.778 --skip-deb
-  python cicd/python/attach_build_artifacts.py 0.12.778 --run-id 38169009222
+  python cicd/python/attach_build_artifacts.py 1.2.1028
+  python cicd/python/attach_build_artifacts.py v1.2.1028 --dry-run
+  python cicd/python/attach_build_artifacts.py 1.2.1028 --skip-deb
+  python cicd/python/attach_build_artifacts.py 1.2.1028 --run-id 47726370088
 """
 
 import argparse
@@ -46,8 +46,6 @@ RUN_LOOKUP_LIMIT = '500'
 # Each artifact is attached as <artifact>.zip, the zip exactly as GitHub stores it.
 BINARY_ARTIFACTS = ['stackql_linux_amd64', 'stackql_linux_arm64']
 DEB_ARTIFACTS = ['amd64-artifact-deb', 'arm64-artifact-deb']
-# Downloaded for the Windows installer (step 4 of the release process), never uploaded.
-WINDOWS_ARTIFACTS = ['stackql_windows_amd64', 'stackql_windows_arm64']
 
 
 class ReleaseError(Exception):
@@ -224,15 +222,14 @@ def attach(args: argparse.Namespace) -> int:
 
     artifacts = run_artifacts(repo, run['databaseId'])
     upload_names: List[str] = BINARY_ARTIFACTS + ([] if args.skip_deb else DEB_ARTIFACTS)
-    stage_names: List[str] = [] if args.skip_windows else WINDOWS_ARTIFACTS
-    missing = [name for name in upload_names + stage_names if name not in artifacts]
+    missing = [name for name in upload_names if name not in artifacts]
     if missing:
         raise ReleaseError(f"artifacts missing from run {run['databaseId']}: {', '.join(missing)}")
 
     print()
     print(f'downloading artifact zips as GitHub stores them to {workdir}')
     digests: Dict[str, str] = {}
-    for name in upload_names + stage_names:
+    for name in upload_names:
         asset = f'{name}.zip'
         download_artifact(repo, artifacts[name], os.path.join(workdir, asset))
         digests[asset] = sha256_file(os.path.join(workdir, asset))
@@ -262,8 +259,6 @@ def attach(args: argparse.Namespace) -> int:
             plan.append((sidecar, 'upload'))
     for asset, action in plan:
         print(f'  {action:<7} {asset}')
-    for name in stage_names:
-        print(f'  staged  {name}.zip (for the Windows installer, not uploaded)')
 
     if args.dry_run:
         print()
@@ -299,12 +294,10 @@ def attach(args: argparse.Namespace) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description='Attach the Linux build artifacts and their .sha256 sidecars to a stackql release.')
-    parser.add_argument('version', help='release version, for example 0.12.778 or v0.12.778')
+    parser.add_argument('version', help='release version, for example 1.2.1028 or v1.2.1028')
     parser.add_argument('--run-id', type=int,
                         help='build workflow run id to use instead of resolving it from the build number')
     parser.add_argument('--skip-deb', action='store_true', help='do not attach the Debian package zips')
-    parser.add_argument('--skip-windows', action='store_true',
-                        help='do not download the unsigned Windows zips for the Windows installer')
     parser.add_argument('--dry-run', action='store_true', help='download, digest and plan, but upload nothing')
     parser.add_argument('--allow-tag-mismatch', action='store_true',
                         help='continue when the tag does not point at the commit the build run built')
