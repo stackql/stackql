@@ -4,6 +4,7 @@ import os
 import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,7 @@ class ProviderSessionLibrary:
         self.recursive_output_gate = None
         self.iac_widgets = {}
         self.concurrent_gate = None
+        self.union_output_gate = None
         self.env = os.environ.copy()
         if os.name != "nt":
             self.prepare_os_secret_mock()
@@ -40,6 +42,14 @@ class ProviderSessionLibrary:
                 if urlparse(self.path).path == "/recursive-tree":
                     parent = parse_qs(urlparse(self.path).query)["parent"][0]
                     owner.recursive_calls.append(parent)
+                    if parent.startswith("profile-"):
+                        _, pages, index = parent.split("-")
+                        rows = [] if index == pages else [{
+                            "id": f"profile-{pages}-{int(index) + 1}",
+                            "payload": "x" * (512 << 10),
+                        }]
+                        self.iac_response(rows)
+                        return
                     if parent in ("a", "b"):
                         try:
                             owner.recursive_gate.wait(timeout=5)
@@ -97,6 +107,10 @@ class ProviderSessionLibrary:
                 region = query.get("region", [""])[0]
                 if owner.concurrent_gate is not None:
                     owner.concurrent_gate.wait(timeout=10)
+                if region == "union-slow" and owner.union_output_gate is not None:
+                    if not owner.union_output_gate.wait(timeout=8):
+                        self.send_error(500, "the other UNION ALL branch did not reach stdout")
+                        return
                 owner.calls.append((token, region))
                 owner.page_sizes.append(query.get("maxResults", [""])[0])
                 payload = json.dumps([{"id": region or "account", "active": True, "count": 42}]).encode()
@@ -797,7 +811,9 @@ esac
             "operationId": "list_folders",
             "parameters": [{"name": "parent", "in": "query", "required": True, "schema": {"type": "string"}}],
             "responses": {"200": {"content": {"application/json": {"schema": {
-                "type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}
+                "type": "array", "items": {"type": "object", "properties": {
+                    "id": {"type": "string"}, "payload": {"type": "string"},
+                }}
             }}}}},
         }}
         doc["components"]["x-stackQL-resources"]["folders"] = {
@@ -810,6 +826,26 @@ esac
         auth = ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_IAC_FIXTURE_TOKEN"}})]
         self.env["ROBOT_IAC_FIXTURE_TOKEN"] = "recursive-fixture"
         return auth
+
+    def profile_recursive_provider(self, sql):
+        from robot.api import logger
+
+        flags = self.flags + self.install_recursive_provider() + ["--output", "jsonl"]
+        for pages in (16, 256):
+            for materialize in ("false", "true"):
+                query = f"SET recursive_materialize = {materialize}; " + sql.replace("PROFILE_ROOT", f"profile-{pages}-0")
+                self.recursive_calls.clear()
+                with tempfile.NamedTemporaryFile(mode="w+") as profile:
+                    result = subprocess.run(
+                        ["time", "-f", "%M", "-o", profile.name] + self.prefix + ["exec", query] + flags,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                        env=self.env, timeout=60,
+                    )
+                    assert result.returncode == 0, result.stderr
+                    peak_kib = int(profile.read().strip())
+                assert peak_kib > 0, peak_kib
+                assert self.recursive_calls == [f"profile-{pages}-{i}" for i in range(pages + 1)], self.recursive_calls
+                logger.info(f"pages={pages} materialize={materialize} peak RSS={peak_kib} KiB")
 
     def recursive_provider_cte(self, sql):
         self.recursive_calls.clear()
@@ -849,6 +885,65 @@ esac
         finally:
             self.recursive_output_gate = None
         assert sorted(rows) == ["a", "b", "c", "root"], rows
+
+    def union_all_emits_while_another_branch_waits(self, sql):
+        binding = self.setting("providers.union_test", {
+            "provider": "widgets", "tenancy": "union-test",
+            "auth": {"type": "bearer", "credentials": "union-token"},
+        })
+        ready = threading.Event()
+        self.union_output_gate = ready
+        rows = []
+        try:
+            with tempfile.TemporaryFile(mode="w+") as errors, subprocess.Popen(
+                self.prefix + ["exec", binding + sql] + self.flags + ["--output", "jsonl"],
+                stdout=subprocess.PIPE, stderr=errors, text=True, env=self.env,
+            ) as process:
+                def read_rows():
+                    for line in process.stdout:
+                        row = json.loads(line)
+                        rows.append(row)
+                        if row == {"name": "union-fast"}:
+                            ready.set()
+
+                reader = threading.Thread(target=read_rows)
+                reader.start()
+                try:
+                    status = process.wait(timeout=20)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                    reader.join()
+                errors.seek(0)
+                assert status == 0, errors.read()
+        finally:
+            self.union_output_gate = None
+        assert rows == [{"name": "union-fast"}, {"name": "union-slow"}], rows
+
+    def union_fetches_concurrently_and_deduplicates(self, sql):
+        binding = self.setting("providers.union_test", {
+            "provider": "widgets", "tenancy": "union-test",
+            "auth": {"type": "bearer", "credentials": "union-token"},
+        })
+        before = len(self.calls)
+        self.concurrent_gate = threading.Barrier(2)
+        try:
+            result = subprocess.run(self.prefix + ["exec", binding + sql] + self.flags,
+                                    text=True, capture_output=True, timeout=20, env=self.env)
+        finally:
+            self.concurrent_gate = None
+        assert result.returncode == 0, result.stderr
+        rows = json.loads(result.stdout)
+        assert len(rows) == 1 and int(rows[0]["count"]) == 42, rows
+        assert sorted(self.calls[before:]) == [("Bearer union-token", "east"), ("Bearer union-token", "west")]
+
+    def nested_union_respects_one_branch_slot(self, sql):
+        config = self.root / "union.properties"
+        config.write_text("union.concurrency.limit=1\n")
+        result = subprocess.run(self.prefix + ["exec", sql, "--configfile", str(config)] + self.flags,
+                                text=True, capture_output=True, timeout=20, env=self.env)
+        assert result.returncode == 0, result.stderr
+        assert [int(row["n"]) for row in json.loads(result.stdout)] == [1, 2, 3], result.stdout
 
     def multiple_recursive_ctes_feed_union(self, sql):
         rows = json.loads(self.run_sql(sql, []).stdout)
@@ -1046,3 +1141,17 @@ esac
             "WHERE b.region = 'west' AND b.Identifier = 'quoted''bucket';", [])
         assert json.loads(result.stdout) == [{"bucket_name": "quoted'bucket"}], result.stdout
         assert self.view_calls[before:] == [({"TypeName": "Example::Bucket", "Identifier": "quoted'bucket"}, "west")], self.view_calls
+
+
+if __name__ == "__main__":
+    fixture = ProviderSessionLibrary()
+    fixture.prepare_session_provider(sys.argv[1])
+    try:
+        auth = fixture.install_recursive_provider()
+        command = ["command", "time", "-v"] + fixture.prefix + fixture.flags + auth + ["--output", "jsonl", "exec"]
+        print("ROBOT_IAC_FIXTURE_TOKEN=recursive-fixture " + shlex.join(command) + ' "$(cat query.sql)" > /dev/null', flush=True)
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        fixture.stop_session_provider()

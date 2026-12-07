@@ -363,6 +363,66 @@ used for bucket listing. A SQL row containing an account ID does not
 dynamically select a provider alias. Queries can combine explicitly named
 account aliases with `UNION ALL`.
 
+
+Here is a noce composite adit query for blob storage, you must pre set the referenced env vars, including `_MY_ORG_ID`:
+
+
+```bash
+
+command time -l \
+stackql exec --errfile=/dev/null --env.file "cicd/vol/vendor-secrets/secrets.yaml" \
+  --union.concurrency.limit=8 --output jsonl "$(cat <<SQL
+SET orgId = '${_MY_ORG_ID:?Set _MY_ORG_ID first}';
+
+SET "$.providers.stackql" = '{
+  "provider": "aws",
+  "tenancy": "stackql",
+  "auth": {
+    "type": "aws_signing_v4",
+    "access_key_id_env_var": "AWS_ACCESS_KEY_ID",
+    "secret_access_key_env_var": "AWS_SECRET_ACCESS_KEY"
+  }
+}';
+
+SET "$.providers.ryuk" = '{
+  "provider": "aws",
+  "tenancy": "ryuk",
+  "auth": {
+    "type": "aws_signing_v4",
+    "access_key_id_env_var": "RYUK_AWS_ACCESS_KEY_ID",
+    "secret_access_key_env_var": "RYUK_AWS_SECRET_ACCESS_KEY"
+  }
+}';
+
+WITH RECURSIVE containers(parent_name) AS (
+  SELECT 'organizations/' || \$orgId AS parent_name
+  UNION
+  SELECT f.name
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.folders AS f
+    ON f.parent = c.parent_name
+), project_inventory AS (
+  SELECT p.projectId
+  FROM containers AS c
+  JOIN google.cloudresourcemanager.projects AS p
+    ON p.parent = c.parent_name
+)
+SELECT 'google' AS account, p.projectId AS scope, b.name AS bucket_name
+FROM project_inventory AS p
+JOIN google.storage.buckets AS b ON b.project = p.projectId
+UNION ALL
+SELECT 'stackql', 'ap-southeast-2', name
+FROM stackql.s3.buckets
+WHERE region = 'ap-southeast-2' AND bucket_region = 'ap-southeast-2'
+UNION ALL
+SELECT 'ryuk', 'ap-southeast-2', name
+FROM ryuk.s3.buckets
+WHERE region = 'ap-southeast-2' AND bucket_region = 'ap-southeast-2';
+SQL
+)"
+
+```
+
 ### Inventory buckets across two AWS organizations
 
 Configure `org_a` and `org_b` with each organization's discovery credentials

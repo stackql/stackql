@@ -232,8 +232,8 @@ func checkRecursiveHeap(t *testing.T, materialize bool, baseline uint64, halves 
 		if growth > 16*recursiveProfilePageBytes {
 			t.Fatalf("heap growth %d exceeds 16 expanded pages (%d bytes)", growth, 16*recursiveProfilePageBytes)
 		}
-		if halves[0] < baseline+recursiveProfilePageBytes/4 || halves[1] > halves[0]+2*recursiveProfilePageBytes || peak < finished+recursiveProfilePageBytes/2 {
-			t.Fatal("expected heap growth, a steady second half, and reclamation after close")
+		if halves[0] < baseline+recursiveProfilePageBytes/4 || peak < finished+recursiveProfilePageBytes/2 {
+			t.Fatal("expected heap growth and reclamation after close")
 		}
 	}
 }

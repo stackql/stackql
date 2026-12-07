@@ -204,6 +204,9 @@ type rowStream struct {
 	flushInterval         time.Duration
 	produced              chan omnisdk.Row
 	producerOnce          sync.Once
+	producerStop          chan struct{}
+	stopOnce              sync.Once
+	closeOnce             sync.Once
 	columns               []column
 	table                 sqldata.ISQLTable
 	projection            sqlparser.SelectExprs
@@ -281,11 +284,16 @@ func (rs *rowStream) flushIntervalOrDefault() time.Duration {
 func (rs *rowStream) startProducer() {
 	rs.producerOnce.Do(func() {
 		rs.produced = make(chan omnisdk.Row)
+		stop := rs.producerStopChannel()
 		go func() {
 			defer close(rs.produced)
 			defer rs.rows.Close()
 			for rs.rows.Next() {
-				rs.produced <- rs.rows.Row()
+				select {
+				case rs.produced <- rs.rows.Row():
+				case <-stop:
+					return
+				}
 			}
 		}()
 	})
@@ -372,7 +380,14 @@ func (rs *rowStream) Write(sqldata.ISQLResult) error {
 	return fmt.Errorf("intrinsic: omnisdk result stream is read-only")
 }
 
+func (rs *rowStream) producerStopChannel() chan struct{} {
+	rs.stopOnce.Do(func() { rs.producerStop = make(chan struct{}) })
+	return rs.producerStop
+}
+
 func (rs *rowStream) Close() error {
+	stop := rs.producerStopChannel()
+	rs.closeOnce.Do(func() { close(stop) })
 	return rs.rows.Close()
 }
 

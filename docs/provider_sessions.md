@@ -65,9 +65,14 @@ by StackQL. Auth must be explicit and does not borrow a canonical provider's cre
 AWS credentials additionally need the appropriate session-token field/environment reference.
 Environment references use the server process environment; there is no session-local environment overlay.
 
-Independent server sessions can query concurrently with different bindings. `UNION ALL` branches
-currently execute sequentially. Aliases sharing a provider/tenancy share HTTP concurrency controls
-within a session and must declare identical tuning. SQL predicates override parameter defaults;
+Independent server sessions can query concurrently with different bindings. `UNION` and
+`UNION ALL` fetch branches concurrently. Set `union.concurrency.limit=8` in your
+StackQL properties file (`--configfile`) to cap active union branches across the process.
+The default is `4`, and `--union.concurrency.limit` can override the file. Plain
+`UNION ALL` can emit rows as branches produce them. Add `ORDER BY` when row order matters.
+
+Aliases sharing a provider/tenancy share HTTP concurrency controls within a session and
+must declare identical tuning. SQL predicates override parameter defaults;
 defaults are supplied only for declared provider parameters, including declared server parameters.
 
 Metadata lookup resolves the canonical provider; execution retains the alias and detached auth

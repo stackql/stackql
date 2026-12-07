@@ -14,6 +14,8 @@ const (
 	AuthNullStr                     string = "null_auth"
 	DryRunFlagKey                   string = "dryrun"
 	ExecutionConcurrencyLimitKey    string = "execution.concurrency.limit"
+	UnionConcurrencyLimitKey        string = "union.concurrency.limit"
+	DefaultUnionConcurrencyLimit           = 4
 	AuthCtxKey                      string = "auth"
 	APIRequestTimeoutKey            string = "apirequesttimeout"
 	CacheKeyCountKey                string = "cachekeycount"
