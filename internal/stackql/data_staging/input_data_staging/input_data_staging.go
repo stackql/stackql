@@ -8,6 +8,7 @@ import (
 	"github.com/stackql/stackql/internal/stackql/drm"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 	"github.com/stackql/stackql/internal/stackql/typing"
+	"github.com/stackql/stackql/internal/stackql/util"
 )
 
 type NativeResultSetPreparator interface {
@@ -103,17 +104,13 @@ func (np *naiveNativeResultSetPreparator) PrepareNativeResultSet() internaldto.E
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
 	result := sqldata.NewSQLResult(columns, 0, 0, outRows)
-	resultStream := sqldata.NewChannelSQLResultStream(result)
-	rv := internaldto.NewExecutorOutput(
-		resultStream,
+	return internaldto.NewExecutorOutput(
+		util.NewClosedSQLResultStream(result),
 		nil,
 		nil,
 		nil,
 		nil,
 	)
-	resultStream.Write(result) //nolint:errcheck // output stream
-	resultStream.Close()
-	return rv
 }
 
 func (np *naiveNativeResultSetPreparator) getRowPointers(colTypes []*sql.ColumnType) []any {
