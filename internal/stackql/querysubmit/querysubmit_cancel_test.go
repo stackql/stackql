@@ -1,4 +1,4 @@
-package querysubmit
+package querysubmit //nolint:testpackage // tests unexported basicQuerySubmitter
 
 import (
 	"context"
@@ -20,8 +20,8 @@ type stubCancelHandlerCtx struct {
 	ctx context.Context
 }
 
-func (s *stubCancelHandlerCtx) GetOutfile() io.Writer               { return io.Discard }
-func (s *stubCancelHandlerCtx) GetOutErrFile() io.Writer            { return io.Discard }
+func (s *stubCancelHandlerCtx) GetOutfile() io.Writer                { return io.Discard }
+func (s *stubCancelHandlerCtx) GetOutErrFile() io.Writer             { return io.Discard }
 func (s *stubCancelHandlerCtx) GetExecutionContext() context.Context { return s.ctx }
 
 type stubCancelPlan struct {
