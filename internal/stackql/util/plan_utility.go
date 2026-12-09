@@ -454,17 +454,31 @@ func PrepareResultSet(
 		}
 	}
 	result := sqldata.NewSQLResult(columns, 0, 0, rows)
-	resultStream := sqldata.NewChannelSQLResultStream(result)
-	rv := internaldto.NewExecutorOutput(
-		resultStream,
+	return internaldto.NewExecutorOutput(
+		NewClosedSQLResultStream(result),
 		payload.OutputBody,
 		payload.RawRows,
 		payload.Msg,
 		payload.Err,
 	)
-	resultStream.Write(result) //nolint:errcheck // TODO: handle error
+}
+
+type closedResultStream struct {
+	sqldata.ISQLResultStream
+}
+
+func (closedResultStream) Close() error {
+	return nil
+}
+
+// NewClosedSQLResultStream wraps a single SQL result in a pre-closed stream
+// whose Close method is a no-op so callers cannot double-close the underlying
+// ChannelSQLResultStream.
+func NewClosedSQLResultStream(result sqldata.ISQLResult) sqldata.ISQLResultStream {
+	resultStream := sqldata.NewChannelSQLResultStream(result)
+	resultStream.Write(result) //nolint:errcheck // buffered channel write for single pre-populated result
 	resultStream.Close()
-	return rv
+	return closedResultStream{ISQLResultStream: resultStream}
 }
 
 func EmptyProtectResultSet(
