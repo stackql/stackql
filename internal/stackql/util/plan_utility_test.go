@@ -36,6 +36,23 @@ func TestPrepareResultSetPreservesEmptySchema(t *testing.T) {
 	}
 }
 
+// Issue 974: consumers close the stream (eg SubmitQuery on cancellation) even
+// though PrepareResultSet already closed it; that must not panic.
+func TestPrepareResultSetStreamToleratesRepeatedClose(t *testing.T) {
+	cfg, err := typing.NewTypingConfig("sqlite3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := PrepareResultSet(
+		internaldto.NewPrepareResultSetDTO(nil, nil, []string{"name"}, nil, nil, nil, cfg),
+	).GetSQLResult()
+	for range 2 {
+		if closeErr := stream.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	}
+}
+
 func mustParse(t *testing.T, sql string) sqlparser.Statement {
 	t.Helper()
 	stmt, err := sqlparser.Parse(sql)

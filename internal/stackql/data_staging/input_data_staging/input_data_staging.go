@@ -103,17 +103,13 @@ func (np *naiveNativeResultSetPreparator) PrepareNativeResultSet() internaldto.E
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
 	result := sqldata.NewSQLResult(columns, 0, 0, outRows)
-	resultStream := sqldata.NewChannelSQLResultStream(result)
-	rv := internaldto.NewExecutorOutput(
-		resultStream,
+	return internaldto.NewExecutorOutput(
+		internaldto.NewCompletedSQLResultStream(result),
 		nil,
 		nil,
 		nil,
 		nil,
 	)
-	resultStream.Write(result) //nolint:errcheck // output stream
-	resultStream.Close()
-	return rv
 }
 
 func (np *naiveNativeResultSetPreparator) getRowPointers(colTypes []*sql.ColumnType) []any {

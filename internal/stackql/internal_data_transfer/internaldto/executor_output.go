@@ -270,6 +270,28 @@ func newExecutorOutput(
 	}
 }
 
+// NewCompletedSQLResultStream returns a stream already holding its only result
+// and already closed.  Consumers may still Close it (eg on cancellation), so
+// Close is idempotent: the psql-wire channel stream panics on a second close
+// (issue 974).
+func NewCompletedSQLResultStream(result sqldata.ISQLResult) sqldata.ISQLResultStream {
+	stream := &completedSQLResultStream{ISQLResultStream: sqldata.NewChannelSQLResultStream(result)}
+	stream.Write(result) //nolint:errcheck // buffered channel of capacity 1 never blocks or errors
+	stream.Close()       //nolint:errcheck // channel close
+	return stream
+}
+
+type completedSQLResultStream struct {
+	sqldata.ISQLResultStream
+	once sync.Once
+}
+
+func (s *completedSQLResultStream) Close() error {
+	var err error
+	s.once.Do(func() { err = s.ISQLResultStream.Close() })
+	return err
+}
+
 func NewErroneousExecutorOutput(err error) ExecutorOutput {
 	return newExecutorOutput(nil, nil, nil, nil, err)
 }

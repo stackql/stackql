@@ -454,17 +454,13 @@ func PrepareResultSet(
 		}
 	}
 	result := sqldata.NewSQLResult(columns, 0, 0, rows)
-	resultStream := sqldata.NewChannelSQLResultStream(result)
-	rv := internaldto.NewExecutorOutput(
-		resultStream,
+	return internaldto.NewExecutorOutput(
+		internaldto.NewCompletedSQLResultStream(result),
 		payload.OutputBody,
 		payload.RawRows,
 		payload.Msg,
 		payload.Err,
 	)
-	resultStream.Write(result) //nolint:errcheck // TODO: handle error
-	resultStream.Close()
-	return rv
 }
 
 func EmptyProtectResultSet(

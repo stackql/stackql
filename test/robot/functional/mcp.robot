@@ -372,6 +372,26 @@ MCP Stdio Request Timeout Ends Slow Call And Session Survives
     Should Be True    ${result['alive_after_idle']}
     Should Contain    ${result['ping']}    result
 
+MCP Stdio Request Timeout On Metadata Tools Does Not Crash Server
+    [Documentation]    Issue 974: a metadata call (SHOW / DESCRIBE / EXPLAIN) that outlived
+    ...                server.request_timeout closed its already closed result stream a second
+    ...                time and the server panicked with "close of closed channel". Each call must
+    ...                instead return a tool error and the session must survive.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    ${config}=    Set Variable    {"server":{"mode":"read_only","request_timeout":"1ms","audit":{"disabled":true}},"enabled_tools":["server_info","list_services","list_resources","list_methods","describe_method","validate_select_query"]}
+    ${argv}=    Evaluate    ["mcp", "--mcp.server.type=stdio", "--approot", $REPOSITORY_ROOT + "/test/tmp", "--mcp.config=" + $config, "--auth", $AUTH_CFG_STR, "--registry", $REGISTRY_NO_VERIFY_CFG_JSON_STR, "--tls.allowInsecure"]
+    ${hierarchy}=    Evaluate    {"provider": "google", "service": "compute", "resource": "instances"}
+    ${calls}=    Evaluate    [{"name":"list_methods","arguments":$hierarchy},{"name":"list_services","arguments":{"provider":"google"}},{"name":"list_resources","arguments":{"provider":"google","service":"compute"}},{"name":"describe_method","arguments":dict($hierarchy, method="get")},{"name":"validate_select_query","arguments":{"sql":"select name from google.compute.instances where project = 'p' and zone = 'z';"}},{"name":"server_info","arguments":{}}]
+    ${result}=    Evaluate    stackql_test_tooling.mcp_stdio_client.run_stdio_startup_script($STACKQL_EXE, $argv, $calls)    modules=stackql_test_tooling.mcp_stdio_client
+    Should Be Equal As Integers    ${result['returncode']}    0
+    Should Not Contain    ${result['stderr']}    panic
+    Should Contain    ${result['list_methods']}    server.request_timeout
+    Should Contain    ${result['list_methods']}    isError=true
+    Should Contain    ${result['server_info']}    read_only
+    Should Not Contain    ${result['server_info']}    isError=true
+    Should Be True    ${result['alive_after_idle']}
+    Should Contain    ${result['ping']}    result
+
 MCP Stdio Concurrency Limit Admits Sequential Calls
     [Documentation]    server.max_concurrent_requests of 1 with a generous request_timeout (issue 828).
     ...                Each call must hand its slot back: a slot kept by an earlier call would leave
