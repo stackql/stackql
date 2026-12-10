@@ -1,6 +1,6 @@
 # Dialect rules
 
-The working SQL dialect is reported in the `sql_backend` field of `server_info`: `sqlite3` (the default) or `postgres`. Statement-level discovery commands (`SHOW`, `DESCRIBE`, `REGISTRY LIST`, `REGISTRY PULL`) exist in the dialect, but prefer the dedicated discovery tools in this context. `validate_select_query` parses and plans a SELECT without executing it; use it when iterating on a syntax or plan error, or to pre-flight a wide fan-out or otherwise expensive query. Do not validate routinely: `run_select_query` surfaces the same errors, and validation resolves the provider's credentials just as execution does.
+The working SQL dialect is reported in the `sql_backend` field of `server_info`: `sqlite3` (the default) or `postgres`. Statement-level discovery commands (`SHOW`, `DESCRIBE`, `REGISTRY LIST`, `REGISTRY PULL`) exist in the dialect, but prefer the dedicated discovery tools in this context. `validate_select_query` parses and plans a SELECT without executing it; use it when iterating on a syntax or plan error, or to pre-flight a wide fan-out or otherwise expensive query. It does not accept statements that start with `WITH`, recursive or not (it reports a syntax error near `AS` or `RECURSIVE`); test a CTE query with a bounded `run_select_query` instead. Do not validate routinely: `run_select_query` surfaces the same errors, and validation resolves the provider's credentials just as execution does.
 
 ## Request inputs in the WHERE clause
 
@@ -19,17 +19,29 @@ The working SQL dialect is reported in the `sql_backend` field of `server_info`:
 
 StackQL is largely ANSI SQL compliant. Supported:
 
-- CTEs (`WITH ... AS`), window functions (`OVER`, `PARTITION BY`, frames), derived tables (`FROM (SELECT ...)`), views and materialized views, `UNION` / `UNION ALL`, `GROUP BY` / `HAVING`, and `LIKE` / JSON and string functions on response fields.
+- CTEs (`WITH ... AS`, and `WITH RECURSIVE` - see below), window functions (`OVER`, `PARTITION BY`, frames), derived tables (`FROM (SELECT ...)`), views and materialized views, `UNION` / `UNION ALL`, `GROUP BY` / `HAVING`, and `LIKE` / JSON and string functions on response fields.
 
 Not supported - assume a construct not listed as supported does not work until `validate_select_query` proves otherwise:
 
-- Recursive CTEs
 - Transaction control (`BEGIN` / `COMMIT` / `ROLLBACK`)
 - Set operations other than `UNION` / `UNION ALL` (no `EXCEPT`, no `INTERSECT`)
 - `RIGHT`, `FULL` or `CROSS` joins
 - Subqueries in the `WHERE` clause
 
 Rewrites for the gaps: `WHERE x IN (SELECT ...)` -> inner join on a derived table; `EXCEPT` -> `LEFT OUTER JOIN ... WHERE rhs.col IS NULL`.
+
+## Recursive CTEs
+
+`WITH RECURSIVE` walks hierarchies that an API lists one level at a time, such as Google Cloud folders or AWS Organizations OUs. Search the query library first (`query_library_search`); hierarchy walks for Google Cloud and AWS Organizations are published there.
+
+- Shape: one anchor `SELECT`, then `UNION` or `UNION ALL`, then one recursive `SELECT` that references the CTE exactly once. `ORDER BY` and `LIMIT` belong in the main query. Several recursive and ordinary CTEs can share one `WITH` list; mutual recursion is not supported, and a recursive term cannot carry its own `WITH`.
+- The recursive term can join a provider resource on a column of the rows found so far; each iteration sends requests for the rows the previous iteration produced, until an iteration produces no rows.
+- Join keys must be plain columns. A join condition that applies a function (`f.id = substr(a.parent, 9)`) is not sent as a request param: the engine falls back to the unparameterised list method. Compute the value as a CTE column and join column to column.
+- Every recursion needs its own end condition: `LIMIT` in the main query does not stop it. A join that runs out of children ends it; so does a `WHERE` on a CTE column in the recursive term, which also suppresses the request for that row (eg stop an upward walk before calling an API that rejects the top-level id). A `NULL` join key sends no request.
+- Limits: at most 1,024 iterations and 100,000 rows (counting duplicates `UNION` removes). Exceeding them fails with `omnisdk: recursive iteration limit 1024 exceeded` or `omnisdk: recursive row limit 100000 exceeded`.
+- `UNION` removes rows already produced, so a walk over cyclic data stops; `UNION ALL` keeps every row. Cloud resource hierarchies are trees, so `UNION ALL` with a depth counter is normal.
+- A list call for a container with no children adds `error processing response: unknown key <key>` (eg `unknown key folders`) to the `messages` of the `run_select_query` result. The rows are complete and the call is not an error; do not retry it.
+- `run_select_query` classifies `WITH RECURSIVE` as `unknown` (see server modes): `read_only` refuses it and `safe` / `delete_safe` ask for approval. `validate_select_query` is allowed in every mode but rejects `WITH` statements (see above), so a recursive query cannot be pre-checked without running it.
 
 ## Mutation shapes
 
