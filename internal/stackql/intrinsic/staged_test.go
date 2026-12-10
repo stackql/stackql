@@ -492,6 +492,10 @@ func TestValidateStatementDoesNotDispatchRequests(t *testing.T) {
 		{"select login from fixture.orgs.members where org = 'dummyorg'", true},
 		{"select count(*) from fixture.orgs.members where org = 'dummyorg'", true},
 		{"select login from fixture.orgs.missing", false},
+		{"with recursive t(n) as (select 1 as n union all select n + 1 as n from t where n < 4) select n from t", true},
+		{"with recursive t(org, depth) as (select 'dummyorg' as org, 0 as depth union all " +
+			"select m.login, t.depth + 1 from t join fixture.orgs.members m on m.org = t.org where t.depth < 2) " +
+			"select org from t", true},
 	} {
 		statement, err := sqlparser.Parse(test.sql)
 		if err != nil {

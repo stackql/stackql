@@ -1,6 +1,6 @@
 # Server modes
 
-The `mode` from `server_info` sets the write contract for the session. Every mode allows SELECT and metadata reads; they differ only on INSERT, UPDATE, REPLACE, DELETE and EXEC:
+The `mode` from `server_info` sets the write contract for the session. Every mode allows SELECT and metadata reads; they differ on INSERT, UPDATE, REPLACE, DELETE and EXEC, and on `WITH RECURSIVE` statements, which `run_select_query` classifies as `unknown` because the requests each iteration makes cannot be established before it runs. An `unknown` statement is refused in `read_only`, requires approval in `safe` and `delete_safe`, and runs in `full_access`:
 
 - `read_only` - all mutations and lifecycle ops are refused immediately. Do not attempt them; tell the user the server is read-only and what they would need to change.
 - `safe` (the default) - each mutation or lifecycle op requires per-statement user approval: submitting the tool call triggers an approval prompt in the client (MCP elicitation), and a decline comes back as "user declined approval". Attempting the call is the correct way to request permission - state the intended change in conversation first so the user approves from an informed position. If the client does not support elicitation, the call is refused with guidance for the operator.

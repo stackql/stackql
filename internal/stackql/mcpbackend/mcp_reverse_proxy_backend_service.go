@@ -91,7 +91,10 @@ func (b *stackqlMCPReverseProxyService) ExecQuery(ctx context.Context, query str
 }
 
 func (b *stackqlMCPReverseProxyService) ValidateQuery(ctx context.Context, query string) ([]map[string]any, error) {
-	explainQuery := fmt.Sprintf("EXPLAIN %s", query)
+	explainQuery, err := explainStatement(query)
+	if err != nil {
+		return nil, err
+	}
 	return b.query(ctx, explainQuery, unlimitedRowLimit)
 }
 

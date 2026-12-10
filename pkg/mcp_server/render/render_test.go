@@ -162,3 +162,16 @@ func TestUnwrapRows_CollapsesNullableWrappers(t *testing.T) {
 		}
 	}
 }
+
+func TestScalarRows_NullWrapperBecomesNull(t *testing.T) {
+	rows := []map[string]any{{
+		"n":       sql.NullString{String: "1", Valid: true},
+		"invalid": &sql.NullString{String: "ignored", Valid: false},
+		"plain":   "x",
+	}}
+	got := render.JSONValue(render.ScalarRows(rows))
+	want := `[{"invalid":null,"n":"1","plain":"x"}]`
+	if got != want {
+		t.Errorf("expected %s, got %s", want, got)
+	}
+}
