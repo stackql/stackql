@@ -970,6 +970,25 @@ MCP HTTPS Server Validate Canonical Negative
     Dictionary Should Contain Key    ${meta_rels_obj}    valid
     Should Be True                   ${meta_rels_obj}[valid] == False
 
+MCP HTTPS Reverse Proxy Validates Common Table Expressions
+    [Documentation]    The reverse proxy backend (9004) explains plain and recursive CTEs as the in-process backend does.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    FOR    ${sql}    IN
+    ...    WITH b AS (select name, id from google.storage.buckets where project \= 'stackql\-demo') select name, id from b;
+    ...    WITH RECURSIVE nums(n) AS (select 1 AS n UNION ALL select n + 1 AS n from nums where n < 4) select n from nums;
+        ${valid}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+        ...    exec
+        ...    \-\-client\-type\=http
+        ...    \-\-url\=https://127.0.0.1:9004
+        ...    \-\-client\-cfg
+        ...    { "ca_file": "test/robot/functional/tmp/mcp-tls/server_cert.pem" }
+        ...    \-\-exec.action    validate_select_query
+        ...    \-\-exec.args    {"sql":"${sql}"}
+        Should Be Equal As Integers    ${valid.rc}    0    ${valid.stderr}
+        ${valid_obj}=    Parse MCP JSON Output    ${valid.stdout}
+        Should Be True    ${valid_obj}[valid]    ${valid.stdout}
+    END
+
 MCP HTTPS Server Query Canonical
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     ${meta_rels}=    Run Process
@@ -1253,6 +1272,66 @@ MCP HTTP Mode Read Only Refuses Smuggled Statements
         Should Not Be Equal As Integers    ${unresolved.rc}    0
         Should Contain    ${unresolved.stderr}    read_only
     END
+
+MCP HTTP Mode Read Only Validates Common Table Expressions
+    [Documentation]    validate_select_query is open in every mode and only explains: plain and recursive CTEs validate,
+    ...                a CTE heading a mutation is invalid, and a recursive query still cannot run in read_only.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    FOR    ${sql}    IN
+    ...    WITH b AS (select name, id from google.storage.buckets where project \= 'stackql\-demo') select name, id from b;
+    ...    WITH RECURSIVE nums(n) AS (select 1 AS n UNION ALL select n + 1 AS n from nums where n < 4) select n from nums;
+        ${valid}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+        ...    exec
+        ...    \-\-client\-type\=http
+        ...    \-\-url\=http://127.0.0.1:9920
+        ...    \-\-exec.action    validate_select_query
+        ...    \-\-exec.args    {"sql":"${sql}"}
+        Should Be Equal As Integers    ${valid.rc}    0    ${valid.stderr}
+        ${valid_obj}=    Parse MCP JSON Output    ${valid.stdout}
+        Should Be True    ${valid_obj}[valid]    ${valid.stdout}
+    END
+    ${cte_mut}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+    ...    exec
+    ...    \-\-client\-type\=http
+    ...    \-\-url\=http://127.0.0.1:9920
+    ...    \-\-exec.action    validate_select_query
+    ...    \-\-exec.args    {"sql":"WITH f AS (select 1) delete from google.compute.firewalls where project \= 'mutable\-project' and firewall \= 'deletable\-firewall';"}
+    Should Be Equal As Integers    ${cte_mut.rc}    0    ${cte_mut.stderr}
+    ${cte_mut_obj}=    Parse MCP JSON Output    ${cte_mut.stdout}
+    Should Be True    ${cte_mut_obj}[valid] == False    ${cte_mut.stdout}
+    ${recursive_run}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+    ...    exec
+    ...    \-\-client\-type\=http
+    ...    \-\-url\=http://127.0.0.1:9920
+    ...    \-\-exec.action    run_select_query
+    ...    \-\-exec.args    {"sql":"WITH RECURSIVE nums(n) AS (select 1 AS n UNION ALL select n + 1 AS n from nums where n < 4) select n from nums;"}
+    Should Not Be Equal As Integers    ${recursive_run.rc}    0
+    Should Contain    ${recursive_run.stderr}    read_only
+
+MCP HTTP Mode Full Access Common Table Expression Rows Are Scalars
+    [Documentation]    Rows from plain and recursive CTEs reach structuredContent as scalars, not database/sql nullable wrappers.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    ${recursive}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+    ...    exec
+    ...    \-\-client\-type\=http
+    ...    \-\-url\=http://127.0.0.1:9922
+    ...    \-\-exec.action    run_select_query
+    ...    \-\-exec.args    {"sql":"WITH RECURSIVE nums(n) AS (select 1 AS n UNION ALL select n + 1 AS n from nums where n < 4) select n from nums;"}
+    Should Be Equal As Integers    ${recursive.rc}    0    ${recursive.stderr}
+    ${recursive_obj}=    Parse MCP JSON Output    ${recursive.stdout}
+    ${recursive_values}=    Evaluate    [str(r['n']) for r in $recursive_obj['rows']]
+    Should Be Equal    ${recursive_values}    ${{['1', '2', '3', '4']}}
+    ${cte}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+    ...    exec
+    ...    \-\-client\-type\=http
+    ...    \-\-url\=http://127.0.0.1:9922
+    ...    \-\-exec.action    run_select_query
+    ...    \-\-exec.args    {"sql":"WITH b AS (select name, id from google.storage.buckets where project \= 'stackql\-demo') select name, id from b;"}
+    Should Be Equal As Integers    ${cte.rc}    0    ${cte.stderr}
+    ${cte_obj}=    Parse MCP JSON Output    ${cte.stdout}
+    Should Not Be Empty    ${cte_obj['rows']}
+    ${wrapped}=    Evaluate    [v for r in $cte_obj['rows'] for v in r.values() if isinstance(v, dict)]
+    Should Be Empty    ${wrapped}    ${cte.stdout}
 
 MCP HTTP Mode Safe Refuses Mutations Without Elicitation
     [Documentation]    Server at 9912 starts with mode=full_access (existing scenarios assume that).

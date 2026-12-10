@@ -18,6 +18,7 @@ import (
 	"github.com/stackql/stackql/internal/stackql/transaction"
 	"github.com/stackql/stackql/pkg/mcp_server"
 	"github.com/stackql/stackql/pkg/mcp_server/dto"
+	"github.com/stackql/stackql/pkg/mcp_server/render"
 
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 )
@@ -463,8 +464,28 @@ func (b *stackqlMCPService) ExecQuery(ctx context.Context, query string) (map[st
 }
 
 func (b *stackqlMCPService) ValidateQuery(ctx context.Context, query string) ([]map[string]any, error) {
-	explainQuery := fmt.Sprintf("EXPLAIN %s", query)
+	explainQuery, err := explainStatement(query)
+	if err != nil {
+		return nil, err
+	}
 	return b.runPreprocessedQueryJSON(ctx, explainQuery, unlimitedRowLimit)
+}
+
+// explainStatement wraps query in EXPLAIN for validate_select_query, which every
+// mode allows, so the composed text must parse as exactly one EXPLAIN.  The
+// explicit format keeps the parser off its EXPLAIN <table> (DESCRIBE)
+// alternative, which otherwise rejects a leading WITH, and leaves no room for
+// an ANALYZE prefix.
+func explainStatement(query string) (string, error) {
+	explainQuery := "EXPLAIN FORMAT = TRADITIONAL " + query
+	stmt, err := sqlparser.Parse(explainQuery)
+	if err != nil {
+		return "", err
+	}
+	if _, isExplain := stmt.(*sqlparser.Explain); !isExplain {
+		return "", fmt.Errorf("validate_select_query accepts a single SELECT, INSERT, UPDATE or DELETE statement")
+	}
+	return explainQuery, nil
 }
 
 func (b *stackqlMCPService) execQuery(query string) (map[string]any, error) {
@@ -630,7 +651,7 @@ func appendRowsWithinLimit(
 			batch = batch[:remaining]
 		}
 	}
-	return append(rv, batch...), rowCount + len(batch)
+	return append(rv, render.ScalarRows(batch)...), rowCount + len(batch)
 }
 
 func (b *stackqlMCPService) DescribeMethod(ctx context.Context, hI dto.HierarchyInput) ([]map[string]interface{}, error) {

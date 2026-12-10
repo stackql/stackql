@@ -1,6 +1,6 @@
 # Dialect rules
 
-The working SQL dialect is reported in the `sql_backend` field of `server_info`: `sqlite3` (the default) or `postgres`. Statement-level discovery commands (`SHOW`, `DESCRIBE`, `REGISTRY LIST`, `REGISTRY PULL`) exist in the dialect, but prefer the dedicated discovery tools in this context. `validate_select_query` parses and plans a SELECT without executing it; use it when iterating on a syntax or plan error, or to pre-flight a wide fan-out or otherwise expensive query. It does not accept statements that start with `WITH`, recursive or not (it reports a syntax error near `AS` or `RECURSIVE`); test a CTE query with a bounded `run_select_query` instead. Do not validate routinely: `run_select_query` surfaces the same errors, and validation resolves the provider's credentials just as execution does.
+The working SQL dialect is reported in the `sql_backend` field of `server_info`: `sqlite3` (the default) or `postgres`. Statement-level discovery commands (`SHOW`, `DESCRIBE`, `REGISTRY LIST`, `REGISTRY PULL`) exist in the dialect, but prefer the dedicated discovery tools in this context. `validate_select_query` parses and plans a SELECT without executing it; use it when iterating on a syntax or plan error, or to pre-flight a wide fan-out or otherwise expensive query. Do not validate routinely: `run_select_query` surfaces the same errors, and validation resolves the provider's credentials just as execution does.
 
 ## Request inputs in the WHERE clause
 
@@ -41,7 +41,7 @@ Rewrites for the gaps: `WHERE x IN (SELECT ...)` -> inner join on a derived tabl
 - Limits: at most 1,024 iterations and 100,000 rows (counting duplicates `UNION` removes). Exceeding them fails with `omnisdk: recursive iteration limit 1024 exceeded` or `omnisdk: recursive row limit 100000 exceeded`.
 - `UNION` removes rows already produced, so a walk over cyclic data stops; `UNION ALL` keeps every row. Cloud resource hierarchies are trees, so `UNION ALL` with a depth counter is normal.
 - A list call for a container with no children adds `error processing response: unknown key <key>` (eg `unknown key folders`) to the `messages` of the `run_select_query` result. The rows are complete and the call is not an error; do not retry it.
-- `run_select_query` classifies `WITH RECURSIVE` as `unknown` (see server modes): `read_only` refuses it and `safe` / `delete_safe` ask for approval. `validate_select_query` is allowed in every mode but rejects `WITH` statements (see above), so a recursive query cannot be pre-checked without running it.
+- `run_select_query` classifies `WITH RECURSIVE` as `unknown` (see server modes): `read_only` refuses it and `safe` / `delete_safe` ask for approval. `validate_select_query` is allowed in every mode and plans a recursive query without sending any requests, so it can pre-check one that the mode will not let you run.
 
 ## Mutation shapes
 

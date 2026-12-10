@@ -437,6 +437,10 @@ func ValidateStatement(ctx queryContext, stmt sqlparser.Statement) (bool, error)
 	var translated docQuery
 	switch node := stmt.(type) {
 	case *sqlparser.Select:
+		if recursiveClause(node) != nil {
+			_, _, err = planStatementRead(ctx, node, ctx.GetCurrentProvider(), 0, nil)
+			return true, err
+		}
 		handled, sourceErr := fromDocProviders(node.From, ctx.GetCurrentProvider())
 		if !handled {
 			return false, sourceErr

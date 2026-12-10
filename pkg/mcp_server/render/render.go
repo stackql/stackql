@@ -44,41 +44,78 @@ func JSONValue(v any) string {
 // UnwrapRows returns a copy of `rows` with database/sql nullable wrappers
 // collapsed to their scalar payloads (see unwrap).
 func UnwrapRows(rows []map[string]any) []map[string]any {
+	return mapRows(rows, unwrap)
+}
+
+// ScalarRows is UnwrapRows for structured payloads: an invalid wrapper (SQL
+// NULL) becomes nil, so it serialises as JSON null.
+func ScalarRows(rows []map[string]any) []map[string]any {
+	return mapRows(rows, func(v any) any {
+		if isNullWrapper(v) {
+			return nil
+		}
+		return unwrap(v)
+	})
+}
+
+func mapRows(rows []map[string]any, value func(any) any) []map[string]any {
 	clean := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		cleanRow := make(map[string]any, len(row))
 		for k, v := range row {
-			cleanRow[k] = unwrap(v)
+			cleanRow[k] = value(v)
 		}
 		clean = append(clean, cleanRow)
 	}
 	return clean
 }
 
-// unwrap normalises database/sql nullable wrappers (sql.NullString, NullBool,
-// NullInt64, NullInt32, NullFloat64, NullByte, NullTime, the generic sql.Null[T])
-// down to their scalar payload before formatting.  Anything else is returned
-// unchanged.  Invalid wrappers collapse to "" so cells render empty rather than
-// as the typed zero value.
-func unwrap(v any) any {
+// isNullWrapper reports whether v is a database/sql nullable wrapper holding NULL.
+func isNullWrapper(v any) bool {
+	rv, ok := nullableStruct(v)
+	return ok && !rv.FieldByName("Valid").Bool()
+}
+
+// nullableStruct returns the struct behind v when it is shaped like a
+// database/sql nullable wrapper (a struct with a bool Valid field).
+func nullableStruct(v any) (reflect.Value, bool) {
 	if v == nil {
-		return nil
+		return reflect.Value{}, false
 	}
 	rv := reflect.ValueOf(v)
 	if rv.Kind() == reflect.Ptr { //nolint:govet // Keep the explicit kind check for readability.
 		if rv.IsNil() {
-			return nil
+			return reflect.Value{}, false
 		}
 		rv = rv.Elem()
 	}
 	if rv.Kind() != reflect.Struct {
-		return v
+		return reflect.Value{}, false
 	}
 	validField := rv.FieldByName("Valid")
 	if !validField.IsValid() || validField.Kind() != reflect.Bool {
+		return reflect.Value{}, false
+	}
+	return rv, true
+}
+
+// unwrap normalises database/sql nullable wrappers (sql.NullString, NullBool,
+// NullInt64, NullInt32, NullFloat64, NullByte, NullTime, the generic sql.Null[T])
+// down to their scalar payload before formatting.  Anything else is returned
+// unchanged, except a nil pointer, which becomes nil.  Invalid wrappers
+// collapse to "" so cells render empty rather than as the typed zero value.
+func unwrap(v any) any {
+	if v == nil {
+		return nil
+	}
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return nil
+	}
+	rv, ok := nullableStruct(v)
+	if !ok {
 		return v
 	}
-	if !validField.Bool() {
+	if !rv.FieldByName("Valid").Bool() {
 		return ""
 	}
 	return firstNonValidField(rv)
