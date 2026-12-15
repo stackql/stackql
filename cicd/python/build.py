@@ -77,13 +77,14 @@ def run_robot_mocked_functional_tests_stackql(*args, **kwargs) -> int:
     shard_count = kwargs.get('shard_count')
     if (shard_index is None) != (shard_count is None):
         raise ValueError('robot shard index and count must be specified together')
+    shard_modifier = 'ShardBySuite' if kwargs.get('shard_by_suite') else 'ShardByTest'
     shard_option = ''
     if shard_index is not None:
         if shard_count < 1 or shard_index < 1 or shard_index > shard_count:
             raise ValueError('robot shard index must be between 1 and the shard count')
         shard_option = (
             '--prerunmodifier '
-            f'stackql_test_tooling.robot_shard.ShardByTest:{shard_index}:{shard_count} '
+            f'stackql_test_tooling.robot_shard.{shard_modifier}:{shard_index}:{shard_count} '
         )
     return subprocess.call(
         'robot '
@@ -143,6 +144,7 @@ def main():
     parser.add_argument('--robot-test', action='store_true')
     parser.add_argument('--robot-shard-index', type=int)
     parser.add_argument('--robot-shard-count', type=int)
+    parser.add_argument('--robot-shard-by-suite', action='store_true')
     parser.add_argument('--robot-test-integration', action='store_true')
     parser.add_argument('--robot-test-traffic-lights-integration', action='store_true')
     parser.add_argument('--robot-test-id-fed-traffic-lights-integration', action='store_true')
@@ -166,6 +168,7 @@ def main():
         ret_code = run_robot_mocked_functional_tests_stackql(
             shard_index=args.robot_shard_index,
             shard_count=args.robot_shard_count,
+            shard_by_suite=args.robot_shard_by_suite,
             **args.config
         )
         if ret_code != 0:

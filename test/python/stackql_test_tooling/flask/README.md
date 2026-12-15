@@ -1,5 +1,3 @@
-
-
 # HTTP(S) servers for simulated integration / regression testing
 
 ## Flask
@@ -32,78 +30,80 @@ docker compose -f docker-compose-testing.yml down --volumes
 
 ### To Run Natively
 
+Install the test tooling before starting the mock services. Follow the [Robot setup instructions](../../../robot/README.md#install-the-test-tooling).
+
 In order to get the environmental variables required, you can go to the repository root and then `source cicd/scripts/context.sh`, or set manually; hopefully self-explanatory.
 
 GCP mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/gcp/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  1080
+flask --app=stackql_test_tooling.flask.gcp.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  1080
 ```
 
 Azure mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/azure/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1095
+flask --app=stackql_test_tooling.flask.azure.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1095
 ```
 
 Okta mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/okta/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0  --port 1090
+flask --app=stackql_test_tooling.flask.okta.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0  --port 1090
 ```
 
 AWS mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/aws/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0  --port 1091
+flask --app=stackql_test_tooling.flask.aws.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0  --port 1091
 ```
 
 Github mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/github/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1093
+flask --app=stackql_test_tooling.flask.github.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1093
 ```
 
 Sumologic mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/sumologic/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1096
+flask --app=stackql_test_tooling.flask.sumologic.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1096
 ```
 
 Digitalocean mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/digitalocean/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1097
+flask --app=stackql_test_tooling.flask.digitalocean.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1097
 ```
 
 `googleadmin` mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/googleadmin/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1098
+flask --app=stackql_test_tooling.flask.googleadmin.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1098
 ```
 
 `k8s` mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/k8s/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1092
+flask --app=stackql_test_tooling.flask.k8s.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port 1092
 ```
 
 stackql auth testing mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/static_auth/app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  1170
+flask --app=stackql_test_tooling.flask.static_auth.app run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  1170
 ```
 
 Token server mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/oauth2/token_srv run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  2091
+flask --app=stackql_test_tooling.flask.oauth2.token_srv run --cert=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_cert.pem --key=${REPOSITORY_ROOT}/test/server/mtls/credentials/pg_server_key.pem --host 0.0.0.0 --port  2091
 ```
 
 Registry mocks:
 
 ```bash
-flask --app=${REPOSITORY_ROOT}/test/python/stackql_test_tooling/flask/registry/app run --host 0.0.0.0 --port 1094
+flask --app=stackql_test_tooling.flask.registry.app run --host 0.0.0.0 --port 1094
 ```
 
 
@@ -174,7 +174,7 @@ started (`docker-compose-testing.yml` and `web_service_keywords.py`).
 To run the streaming test on its own:
 
 ```bash
-PYTHONPATH="${PWD}/test/python" robot \
+robot \
   --variable EXECUTION_PLATFORM:native \
   --variable SQL_BACKEND:sqlite_embedded \
   --test "Preview Rows Are Emitted Throughout The Run" \
@@ -184,7 +184,7 @@ PYTHONPATH="${PWD}/test/python" robot \
 Every `stackql_preview` scenario, including the multi-cloud row set:
 
 ```bash
-PYTHONPATH="${PWD}/test/python" robot \
+robot \
   --variable EXECUTION_PLATFORM:native \
   --variable SQL_BACKEND:sqlite_embedded \
   --test "Preview*" \
@@ -202,8 +202,7 @@ service to override, exactly as omnisdk does.
 To drive the mock by hand:
 
 ```bash
-cd test/python/stackql_test_tooling/flask/omnisdk
-OMNISDK_MOCK_DELAY_MS=50 PORT=8085 python3 app.py
+OMNISDK_MOCK_DELAY_MS=50 PORT=8085 python -m stackql_test_tooling.flask.omnisdk.app
 
 # then, in another shell
 export AWS_ACCESS_KEY_ID=AK AWS_SECRET_ACCESS_KEY=SK

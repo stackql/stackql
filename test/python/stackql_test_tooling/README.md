@@ -1,4 +1,3 @@
+# stackql test tooling
 
-# stackql-robot-tooling
-
-TBA.
+Install the package from the repository root with `python -m pip install ./test`. See the [Robot setup instructions](../../robot/README.md#install-the-test-tooling).

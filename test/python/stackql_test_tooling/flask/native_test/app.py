@@ -10,7 +10,7 @@ Serves two concerns on a single port (the registry_rewrite default, 1070):
   per-row, schema-typed projection.
 
 Run with:
-    flask --app=test/python/stackql_test_tooling/flask/native_test/app run --host 0.0.0.0 --port 1070
+    flask --app=stackql_test_tooling.flask.native_test.app run --host 0.0.0.0 --port 1070
 """
 
 import base64

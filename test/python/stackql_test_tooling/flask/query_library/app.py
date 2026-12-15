@@ -12,7 +12,7 @@ exercised against a live HTTP endpoint before part 1 (the real site) exists:
 
 Run standalone:
 
-    flask --app=test/python/stackql_test_tooling/flask/query_library/app run --host 0.0.0.0 --port 1091
+    flask --app=stackql_test_tooling.flask.query_library.app run --host 0.0.0.0 --port 1091
 
 then point the MCP server at it:
 

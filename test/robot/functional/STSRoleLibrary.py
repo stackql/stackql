@@ -4,14 +4,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 
 from werkzeug.serving import make_server
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'python/stackql_test_tooling/flask'))
-from sts import STSFixture, create_app
+from stackql_test_tooling.flask.sts import STSFixture, create_app
 
 
 class STSRoleLibrary:

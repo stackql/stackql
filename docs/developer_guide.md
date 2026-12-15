@@ -14,8 +14,8 @@ See [the CICD documentation](/docs/CICD.md).
 The short of things is that for basic build and unit testing, these are needed:
 
 - Install `golang` on your system **if you do not already have version >= 1.21**, per [the `golang` doco](https://go.dev/doc/install).
-- Install `python` on your system **if you do not already have version >= 3.11**, available from [the `python` website](https://www.python.org/downloads/) and numerous package managers.
-- Using a `venv` or otherwise, install the requisite python packages, eg: (system permitting) from the repository root: `pip install -r cicd/requirements.txt`.
+- Install [Python 3.12](https://www.python.org/downloads/) to match the test environment in CI.
+- Install the Python test tooling from the repository root in a Python 3.12 virtual environment. See the [Robot setup instructions](/test/robot/README.md#install-the-test-tooling).
 
 Then, each of these should be run from the repository root:
 
@@ -83,7 +83,7 @@ go test -timeout 1200s ./...
 **Note**: this requires the local build (above) to have been completed successfully, which builds a binary in `./build/`.
 
 ```bash
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot -d test/robot/reports test/robot/functional
+robot -d test/robot/reports test/robot/functional
 ```
 
 Or better yet, if you have docker desktop and the `postgres` image cited in the docker compose files:
@@ -192,7 +192,7 @@ Local testing of the application:
 
 1. Run `go test ./...` tests.
 2. Build the executable [as per the root README](/README.md#build)
-3. Perform registry rewrites as needed for mocking `python3 test/python/stackql_test_tooling/registry_rewrite.py --srcdir "$(pwd)/test/registry/src" --destdir "$(pwd)/test/registry-mocked/src"`.
+3. Perform registry rewrites as needed for mocking `python -m stackql_test_tooling.registry_rewrite --srcdir "$(pwd)/test/registry/src" --destdir "$(pwd)/test/registry-mocked/src"`.
 3. Run robot tests:
     - Functional tests, mocked as needed `robot -d test/robot/reports test/robot/functional`.
     - Integration tests `robot -d test/robot/reports test/robot/integration`.  For these, you will need to set various envirnonment variables as per the github actions.

@@ -6,6 +6,7 @@ import re
 import sys
 
 from robot.api import ExecutionResult, SuiteVisitor, TestSuiteBuilder
+from robot.errors import DataError
 
 
 _SHARD_GROUP_TAG_PREFIX = 'shard-group:'
@@ -55,6 +56,50 @@ class ShardByTest(SuiteVisitor):
         return group_tags[0] if group_tags else test.full_name
 
 
+class ShardBySuite(ShardByTest):
+    """Assign whole suite files to collections, largest test counts first."""
+
+    def start_suite(self, suite):
+        if suite.parent is not None:
+            return
+
+        # Keep suites with shared state together while preserving source order.
+        collections_by_state = []
+        for child in self._walk(suite):
+            if not child.tests:
+                continue
+            suites = [child]
+            tags = {
+                str(tag).lower()
+                for test in child.tests
+                for tag in test.tags
+                if str(tag).lower().startswith(_SHARD_GROUP_TAG_PREFIX)
+            }
+            for other_suites, other_tags in collections_by_state[:]:
+                if tags & other_tags:
+                    suites.extend(other_suites)
+                    tags.update(other_tags)
+                    collections_by_state.remove((other_suites, other_tags))
+            collections_by_state.append((suites, tags))
+
+        loads = [0] * self.shard_count
+        for suites, _ in sorted(
+            collections_by_state,
+            key=lambda group: (-sum(len(child.tests) for child in group[0]), group[0][0].full_name),
+        ):
+            size = sum(len(child.tests) for child in suites)
+            index = loads.index(min(loads))
+            loads[index] += size
+            if index + 1 != self.shard_index:
+                for child in suites:
+                    child.tests.clear()
+
+    def _walk(self, suite):
+        yield suite
+        for child in suite.suites:
+            yield from self._walk(child)
+
+
 def _expected_tests(source):
     """Every test in the source tree, parsed with no shard modifier applied."""
     suite = TestSuiteBuilder().build(source)
@@ -88,7 +133,7 @@ def _verify_group(group, shards, expected):
     errors = []
     shard_counts = {count for count, _ in shards.values()}
     if len(shard_counts) != 1:
-        return [f'{group}: inconsistent shard counts {sorted(shard_counts)}']
+        return [f'{group}: inconsistent shard counts {sorted(shard_counts)}'], {}, {}, '—'
     shard_count = shard_counts.pop()
     absent_shards = sorted(set(range(1, shard_count + 1)) - set(shards))
     surplus_shards = sorted(set(shards) - set(range(1, shard_count + 1)))
@@ -97,15 +142,23 @@ def _verify_group(group, shards, expected):
     if surplus_shards:
         errors.append(f'{group}: reports for out of range shards {surplus_shards} of {shard_count}')
     observed = collections.Counter()
+    statuses = collections.Counter()
+    report_counts = {}
     for index in sorted(shards):
         output_path = os.path.join(shards[index][1], _OUTPUT_FILE_NAME)
         if not os.path.isfile(output_path):
             errors.append(f'{group}: shard {index} has no {_OUTPUT_FILE_NAME}')
             continue
-        shard_tests = list(ExecutionResult(output_path).suite.all_tests)
+        try:
+            shard_tests = list(ExecutionResult(output_path).suite.all_tests)
+        except DataError as error:
+            errors.append(f'{group}: cannot read shard {index}: {error}')
+            continue
+        report_counts[index] = len(shard_tests)
         print(f'{group}: shard {index} of {shard_count} reported {len(shard_tests)} tests')
         for test in shard_tests:
             observed[test.full_name] += 1
+            statuses[test.status] += 1
             if test.status == _NOT_RUN_STATUS:
                 errors.append(f'{group}: test not run: {test.full_name}')
     for name in sorted((expected - observed).elements()):
@@ -119,26 +172,56 @@ def _verify_group(group, shards, expected):
         errors.append(
             f'{group}: total test count {observed_total} does not match expected {expected_total}'
         )
-    return errors
+    return errors, statuses, report_counts, shard_count
 
 
-def verify_shards(source, reports_dir, expected_groups):
-    """Return the list of reasons the shard reports fail to cover the source.
-
-    Each expected group must account for every test in the source exactly
-    once across its shards, by name and by total count. An empty list
-    means verified; anything that prevents verification is itself an error.
-    """
+def verify_shards(source, reports_dir, expected_groups, summary=None, skip_reason=None):
+    """Compare each group's reports with the independent source inventory."""
     expected = _expected_tests(source)
     if not expected:
         return [f'no tests found in {source}']
-    groups, errors = _collect_report_dirs(reports_dir)
-    for group in sorted(set(expected_groups) - set(groups)):
-        errors.append(f'{group}: no reports found')
+    groups, errors = ({}, []) if skip_reason else _collect_report_dirs(reports_dir)
     for group in sorted(set(groups) - set(expected_groups)):
         errors.append(f'{group}: reports found for a group that is not expected')
-    for group in sorted(set(groups) & set(expected_groups)):
-        errors.extend(_verify_group(group, groups[group], expected))
+
+    if summary:
+        print('| Platform / configuration | Status | Expected | Reported | Passed | Failed | Skipped | Shard counts |', file=summary)
+        print('| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |', file=summary)
+
+    for group in expected_groups:
+        if skip_reason:
+            if summary:
+                print(f'| `{group}` | ⚪ Not scheduled | {sum(expected.values()):,} | — | — | — | — | — |', file=summary)
+            continue
+
+        if group in groups:
+            group_errors, statuses, counts, shard_count = _verify_group(group, groups[group], expected)
+        else:
+            group_errors = [f'{group}: no reports found']
+            statuses, counts, shard_count = {}, {}, '—'
+        errors.extend(group_errors)
+
+        if summary:
+            status = '❌ Incomplete coverage' if group_errors else '✅ Verified'
+            if not group_errors and statuses.get('FAIL'):
+                status = '❌ Tests failed'
+            shards = ', '.join(f'{index}: {count:,}' for index, count in counts.items()) or '—'
+            print(
+                f'| `{group}` | {status} | {sum(expected.values()):,} | '
+                f'{sum(statuses.values()):,} | {statuses.get("PASS", 0):,} | '
+                f'{statuses.get("FAIL", 0):,} | {statuses.get("SKIP", 0):,} | {shards} / {shard_count} |',
+                file=summary,
+            )
+
+    if summary:
+        print(file=summary)
+        if skip_reason:
+            print(skip_reason, file=summary)
+        else:
+            print('Coverage checks test identities and counts. Reported totals include Robot skips.', file=summary)
+            if errors:
+                print('See the verification step log for coverage errors.', file=summary)
+        print(file=summary)
     return errors
 
 
@@ -149,13 +232,25 @@ def main():
     parser.add_argument('--source', required=True)
     parser.add_argument('--reports-dir', required=True)
     parser.add_argument('--expected-group', action='append', required=True)
+    parser.add_argument('--summary-title')
+    parser.add_argument('--skip-reason')
     args = parser.parse_args()
-    errors = verify_shards(args.source, args.reports_dir, args.expected_group)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if args.summary_title and summary_path:
+        with open(summary_path, 'a', encoding='utf-8') as summary:
+            print(f'## {args.summary_title}\n', file=summary)
+            errors = verify_shards(
+                args.source, args.reports_dir, args.expected_group, summary, args.skip_reason,
+            )
+    else:
+        errors = verify_shards(
+            args.source, args.reports_dir, args.expected_group, skip_reason=args.skip_reason,
+        )
     for error in errors:
         print(f'SHARD VERIFICATION FAILURE: {error}', file=sys.stderr)
     if errors:
         sys.exit(1)
-    print('shard verification PASSED')
+    print('shard verification NOT SCHEDULED' if args.skip_reason else 'shard verification PASSED')
 
 
 if __name__ == '__main__':

@@ -3,7 +3,7 @@ import time
 
 from flask import Flask, jsonify, request
 
-from sts import STSFixture
+from .sts import STSFixture
 
 
 def create_app(state):

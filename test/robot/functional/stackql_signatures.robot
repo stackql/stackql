@@ -9,7 +9,7 @@ Test Tags         provider-signatures
 *** Variables ***
 ${SIGNATURE_REPO}    ${CURDIR}${/}..${/}..${/}..
 ${SIGNATURE_EXE}     ${SIGNATURE_REPO}${/}build${/}stackql
-${SIGNATURE_GENERATOR}    ${EMPTY}
+${SIGNATURE_GENERATOR}    %{SIGNATURE_GENERATOR=}
 ${EXECUTION_PLATFORM}    native
 ${USE_STACKQL_PREINSTALLED}    false
 
