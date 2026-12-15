@@ -5,7 +5,7 @@ end-to-end through stackql. Counters are keyed per-route so each test can reset
 state and assert exactly how many attempts the retry loop made.
 
 Run with:
-    flask --app=test/python/stackql_test_tooling/flask/retry/app run --host 0.0.0.0 --port 1199
+    flask --app=stackql_test_tooling.flask.retry.app run --host 0.0.0.0 --port 1199
 """
 
 from collections import defaultdict

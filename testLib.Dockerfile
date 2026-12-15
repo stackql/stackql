@@ -1,15 +1,11 @@
 
-FROM python:3.14.2-trixie AS utility
+FROM python:3.12-bookworm AS utility
 
-RUN --mount=type=bind,source=cicd/requirements.txt,target=/tmp/requirements.txt \
-    pip install --requirement /tmp/requirements.txt \
-    && mkdir -p /opt/testlib/test/python \
-    && mkdir -p /opt/testlib/cicd/vol/srv/credentials
-
+COPY test/pyproject.toml /opt/testlib/test/
 COPY test/python/stackql_test_tooling /opt/testlib/test/python/stackql_test_tooling
 
-RUN --mount=type=bind,source=cicd/requirements.txt,target=/tmp/requirements.txt \
-    pip install --requirement /tmp/requirements.txt
+RUN python -m pip install /opt/testlib/test \
+    && mkdir -p /opt/testlib/cicd/vol/srv/credentials
 
 RUN apt-get update \
     && apt-get install -y ca-certificates openssl netcat-traditional jq dnsutils \

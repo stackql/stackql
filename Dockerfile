@@ -73,7 +73,7 @@ RUN   cd ${SRC_DIR} \
 # bookworm, not bullseye: bullseye LTS ended 2026-08-31 and its security suite
 # is being withdrawn from the mirrors (expired Release file, packages vanishing
 # from the pool), which broke apt-get in this stage on arm64 first.
-FROM python:3.11-bookworm AS utility
+FROM python:3.12-bookworm AS utility
 
 ARG TEST_ROOT_DIR=/opt/test/stackql
 
@@ -103,7 +103,7 @@ RUN openssl req -x509 -keyout ${TEST_ROOT_DIR}/test/server/mtls/credentials/pg_s
     && openssl req -x509 -keyout ${TEST_ROOT_DIR}/test/server/mtls/credentials/pg_client_key.pem -out  ${TEST_ROOT_DIR}/test/server/mtls/credentials/pg_client_cert.pem  -config ${TEST_ROOT_DIR}/test/server/mtls/openssl.cnf -days 365 \
     && openssl req -x509 -keyout ${TEST_ROOT_DIR}/test/server/mtls/credentials/pg_rubbish_key.pem -out ${TEST_ROOT_DIR}/test/server/mtls/credentials/pg_rubbish_cert.pem -config ${TEST_ROOT_DIR}/test/server/mtls/openssl.cnf -days 365
 
-FROM python:3.11-bookworm AS registrymock
+FROM python:3.12-bookworm AS registrymock
 
 ARG TEST_ROOT_DIR=/opt/test/stackql
 
@@ -117,8 +117,9 @@ ADD cicd ${TEST_ROOT_DIR}/cicd
 
 COPY --from=certificates /opt/test/stackql ${TEST_ROOT_DIR}/
 
-RUN pip3 install PyYaml \
-    && python3 ${TEST_ROOT_DIR}/test/python/stackql_test_tooling/registry_rewrite.py \
+RUN python -m pip install --no-deps "${TEST_ROOT_DIR}/test" \
+    && python -m pip install PyYAML==6.0.2 \
+    && python -m stackql_test_tooling.registry_rewrite \
       --srcdir ${TEST_ROOT_DIR}/test/registry/src --destdir ${TEST_ROOT_DIR}/test/registry-mocked/src
 
 FROM utility AS integration
@@ -156,7 +157,11 @@ COPY --from=builder /work/stackql/build/stackql ${TEST_ROOT_DIR}/build/
 
 COPY --from=builder /work/stackql/build/stackql_mcp_client ${TEST_ROOT_DIR}/build/
 
-RUN  if [ "${RUN_INTEGRATION_TESTS}" = "1" ]; then env PYTHONPATH="$PYTHONPATH:${TEST_ROOT_DIR}/test/python" robot ${TEST_ROOT_DIR}/test/robot/functional; fi
+RUN if [ "${RUN_INTEGRATION_TESTS}" = "1" ]; then \
+      python -m pip install "${TEST_ROOT_DIR}/test" \
+      && cd "${TEST_ROOT_DIR}" \
+      && python -m robot test/robot/functional; \
+    fi
 
 FROM ${RUNTIME_IMAGE} AS app
 

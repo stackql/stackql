@@ -9,8 +9,8 @@ class DiagnosticComparisonTest(unittest.TestCase):
         def equal(left, right, **_):
             self.assertEqual(left, right)
             return True
-        host = SimpleNamespace(_execution_platform=platform, should_be_equal=equal)
-        host.application_stderr = lambda stderr: StackQLInterfaces.application_stderr(host, stderr)
+        host = StackQLInterfaces(execution_platform=platform)
+        host.should_be_equal = equal
         result = SimpleNamespace(stdout="same rows", stderr=actual)
         return StackQLInterfaces._verify_both_streams(
             host, result, "same rows", expected, unordered_http_diagnostics=True)

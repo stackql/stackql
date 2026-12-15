@@ -8,9 +8,9 @@ import copy
 from typing import Optional
 
 ## cannot use relative imports due to robot usage pattern
-from typed_python_responses import SELECT_AWS_CLOUD_CONTROL_EVENTS_MINIMAL_EXPECTED
-from registry_cfg import RegistryCfg
-from sqlite_exe_locate import resolve_sqlite_exe
+from stackql_test_tooling.typed_python_responses import SELECT_AWS_CLOUD_CONTROL_EVENTS_MINIMAL_EXPECTED
+from stackql_test_tooling.registry_cfg import RegistryCfg
+from stackql_test_tooling.sqlite_exe_locate import resolve_sqlite_exe
 
 _exe_name = 'stackql'
 _mcp_client_exe_name = 'stackql_mcp_client'

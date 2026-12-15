@@ -10,14 +10,30 @@ delivery cycle.  Other repositories, including dependencies, can re-use much of 
 These may consume entire testing modules, or more nuanced [tag-based](https://robotframework.org/robotframework/latest/RobotFrameworkUserGuide.html#tagging-test-cases) approaches, with [include](https://robotframework.org/robotframework/latest/RobotFrameworkUserGuide.html#by-tag-names) and [skip](https://robotframework.org/robotframework/latest/RobotFrameworkUserGuide.html#skip) capabilities.
 
 
-## Running yourself
+## Running locally
+
+### Install the test tooling
+
+From the repository root, create a Python 3.12 virtual environment and install the test package.
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install ./test
+```
+
+On Windows, create the environment with `py -3.12 -m venv .venv` and activate it in PowerShell with `.venv\Scripts\Activate.ps1`.
+
+The package installs the Robot libraries, Flask mocks and their response fixtures, and the Python dependencies. Reinstall with `python -m pip install ./test` after editing the tooling, or use `python -m pip install -e ./test` while developing it. CI builds and tests a wheel and installs the tooling in the Python environment used by each test job.
+
+Run the Python tooling unit tests with `python -m unittest discover -s test/python`.
 
 ### Running mocked provider tests
 
 From the repository root:
 
 ```sh
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot -d test/robot/reports test/robot/functional
+robot -d test/robot/reports test/robot/functional
 ```
 
 ### Running actual integration tests
@@ -25,7 +41,7 @@ env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot -d test/robot/reports test
 From the repository root:
 
 ```sh
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python"  robot -d test/robot/integration \ 
+robot -d test/robot/integration \
   -v OKTA_CREDENTIALS:"$(cat /path/to/okta/credentials)" \
   -v GCP_CREDENTIALS:"$(cat /path/to/gcp/credentials)" \
   -v AWS_CREDENTIALS:"$(cat /path/to/aws/credentials)" \
@@ -36,7 +52,7 @@ env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python"  robot -d test/robot/integration
 For example:
 
 ```sh
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot -d test/robot/integration \ 
+robot -d test/robot/integration \
   -v OKTA_CREDENTIALS:"$(cat /path/to/okta/credentials)" \
   -v GCP_CREDENTIALS:"$(cat ${HOME}/stack/stackql-devel/cicd/keys/integration/stackql-dev-01-07d91f4abacf.json)" \
   -v AWS_CREDENTIALS:"$(cat ${HOME}/stack/stackql-devel/cicd/keys/integration/aws-auth-val.txt)" \
@@ -49,7 +65,7 @@ For the vanilla traffic lights, eg (after sourcing requisite env vars):
 ```bash
 # source cicd/vol/vendor-secrets/secrets.sh
 
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot --outputdir test/robot/reports-integration-traffic-lights test/robot/integration-traffic-lights
+robot --outputdir test/robot/reports-integration-traffic-lights test/robot/integration-traffic-lights
 ```
 
 In particular, for the foreign auth integration tests, some tests may be unstable in some cloud and CI environments, so you may want to check locally, eg (after sourcing requisite env vars):
@@ -57,7 +73,7 @@ In particular, for the foreign auth integration tests, some tests may be unstabl
 ```bash
 # source cicd/vol/vendor-secrets/foreign_to_stackql_user.sh
 
-env PYTHONPATH="$PYTHONPATH:$(pwd)/test/python" robot --outputdir test/robot/reports-foreign-integration-traffic-lights test/robot/foreign-integration-traffic-lights
+robot --outputdir test/robot/reports-foreign-integration-traffic-lights test/robot/foreign-integration-traffic-lights
 ```
 
 

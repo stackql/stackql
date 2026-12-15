@@ -5,7 +5,7 @@ and batching; a keyed flaky route fails a set number of times to exercise the
 exporter's retry.
 
 Run with:
-    flask --app=test/python/stackql_test_tooling/flask/otlp/app run --host 0.0.0.0 --port 1200
+    flask --app=stackql_test_tooling.flask.otlp.app run --host 0.0.0.0 --port 1200
 """
 
 from collections import defaultdict

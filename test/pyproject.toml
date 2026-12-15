@@ -4,10 +4,7 @@ version = "0.1.0"
 description = "Some testing tooling for stackql"
 authors = ["General Kroll <generalkroll0@gmail.com>"]
 readme = "python/stackql_test_tooling/README.md"
-packages = [
-    {include = "*.py", from = "python/stackql_test_tooling", to = "stackql_test_tooling"},
-    {include = "flask", from = "python/stackql_test_tooling", to = "stackql_test_tooling"}
-]
+packages = [{include = "stackql_test_tooling", from = "python"}]
 
 [tool.poetry.dependencies]
 Flask = "3.1.3"
@@ -33,9 +30,3 @@ coverage = "^7.6.0"
 pytest = "^9.0.3"
 requests = "2.33.0"
 robotframework = "7.0.1"
-
-[tool.pytest.ini_options]
-pythonpath = ["./lib"]
-
-[tool.robot]
-pythonpath = ["./lib"]

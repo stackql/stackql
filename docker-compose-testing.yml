@@ -42,7 +42,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/github/app \
+        --app=stackql_test_tooling.flask.github.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -73,7 +73,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/gcp/app \
+        --app=stackql_test_tooling.flask.gcp.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -104,7 +104,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/azure/app \
+        --app=stackql_test_tooling.flask.azure.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -135,7 +135,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/okta/app \
+        --app=stackql_test_tooling.flask.okta.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -161,7 +161,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/omnisdk/app \
+        --app=stackql_test_tooling.flask.omnisdk.app \
         run \
         --host 0.0.0.0 \
         --port  \
@@ -190,7 +190,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/aws/app \
+        --app=stackql_test_tooling.flask.aws.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -221,7 +221,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/sumologic/app \
+        --app=stackql_test_tooling.flask.sumologic.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -252,7 +252,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/digitalocean/app \
+        --app=stackql_test_tooling.flask.digitalocean.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -283,7 +283,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/googleadmin/app \
+        --app=stackql_test_tooling.flask.googleadmin.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -314,7 +314,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/static_auth/app \
+        --app=stackql_test_tooling.flask.static_auth.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -345,7 +345,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/oauth2/token_srv \
+        --app=stackql_test_tooling.flask.oauth2.token_srv \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -376,7 +376,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/k8s/app \
+        --app=stackql_test_tooling.flask.k8s.app \
         run \
         --cert=/opt/testlib/test/server/mtls/credentials/pg_server_cert.pem \
         --key=/opt/testlib/test/server/mtls/credentials/pg_server_key.pem \
@@ -405,7 +405,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/registry/app \
+        --app=stackql_test_tooling.flask.registry.app \
         run \
         --host 0.0.0.0 \
         --port  \
@@ -428,7 +428,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/retry/app \
+        --app=stackql_test_tooling.flask.retry.app \
         run \
         --host 0.0.0.0 \
         --port  \
@@ -451,7 +451,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/otlp/app \
+        --app=stackql_test_tooling.flask.otlp.app \
         run \
         --host 0.0.0.0 \
         --port  \
@@ -474,7 +474,7 @@ services:
       - -c
       - |
         flask \
-        --app=/opt/testlib/test/python/stackql_test_tooling/flask/native_test/app \
+        --app=stackql_test_tooling.flask.native_test.app \
         run \
         --host 0.0.0.0 \
         --port  \

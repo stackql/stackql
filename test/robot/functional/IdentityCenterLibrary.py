@@ -12,8 +12,7 @@ from types import SimpleNamespace
 from robot.api import SkipExecution
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python/stackql_test_tooling/flask"))
-from identity_center import create_app
+from stackql_test_tooling.flask.identity_center import create_app
 
 
 class IdentityCenterRequestHandler(WSGIRequestHandler):
