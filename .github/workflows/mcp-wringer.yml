@@ -47,8 +47,6 @@ env:
   # slow runners because every case restarts the Go binary.  Raise the cap so
   # all 256 cases run and the case set is identical on every platform.
   MCP_WRINGER_DURATION_MS: "600000"
-  # Per-request and target startup timeout.  Generous for cold starts on the
-  # Intel macOS and emulated Windows runners.
   MCP_WRINGER_TIMEOUT_MS: "15000"
 
 jobs:
@@ -66,8 +64,6 @@ jobs:
             runner: ubuntu-24.04
           - name: linux-arm64
             runner: ubuntu-24.04-arm
-          - name: darwin-amd64
-            runner: macos-15-intel
           - name: darwin-arm64
             runner: macos-15
           - name: windows-amd64
