@@ -55,9 +55,19 @@ func TestNewPlanBuilderInput_NilHandlerContextReturnsError(t *testing.T) {
 	}
 }
 
-func TestPlanBuilderInput_AccessorsAndClone(t *testing.T) {
-	const prepOffset = 3
+func newDefaultPlanBuilderInput(t *testing.T, rawQuery string) (planbuilderinput.PlanBuilderInput, handler.HandlerContext) {
+	t.Helper()
+	hCtx := newTestHandlerCtx(rawQuery)
+	pbi, err := planbuilderinput.NewPlanBuilderInput(
+		nil, hCtx, &sqlparser.Select{}, nil, nil, nil, nil, nil, nil,
+	)
+	if err != nil {
+		t.Fatalf("NewPlanBuilderInput() unexpected error: %v", err)
+	}
+	return pbi, hCtx
+}
 
+func TestPlanBuilderInput_InitialAccessors(t *testing.T) {
 	hCtx := newTestHandlerCtx("SELECT 1 FROM fallback")
 	tcc, err := internaldto.NewTxnControlCounters(nil)
 	if err != nil {
@@ -104,17 +114,21 @@ func TestPlanBuilderInput_AccessorsAndClone(t *testing.T) {
 	if pbi.GetTxnCtrlCtrs() != tcc {
 		t.Fatal("GetTxnCtrlCtrs() mismatch")
 	}
-
-	// Raw query falls back to handlerCtx until overridden.
 	if got := pbi.GetRawQuery(); got != "SELECT 1 FROM fallback" {
 		t.Fatalf("GetRawQuery() fallback = %q", got)
 	}
+}
+
+func TestPlanBuilderInput_MutatorsAndChaining(t *testing.T) {
+	const prepOffset = 3
+
+	pbi, hCtx := newDefaultPlanBuilderInput(t, "SELECT 1 FROM fallback")
+
 	pbi.SetRawQuery("SELECT 2 FROM override")
 	if got := pbi.GetRawQuery(); got != "SELECT 2 FROM override" {
 		t.Fatalf("GetRawQuery() override = %q", got)
 	}
 
-	// Mutators and flags.
 	pbi.SetReadOnly(true)
 	pbi.SetCreateMaterializedView(true)
 	pbi.SetIsTccSetAheadOfTime(true)
@@ -135,7 +149,6 @@ func TestPlanBuilderInput_AccessorsAndClone(t *testing.T) {
 		t.Fatal("SetTxnCtrlCtrs() did not update counters")
 	}
 
-	// Next chaining.
 	if next, ok := pbi.Next(); ok || next != nil {
 		t.Fatalf("initial Next() = (%v, %t), want (nil, false)", next, ok)
 	}
@@ -149,8 +162,21 @@ func TestPlanBuilderInput_AccessorsAndClone(t *testing.T) {
 	if next, ok := pbi.Next(); !ok || next != nextPbi {
 		t.Fatalf("Next() = (%v, %t), want (%v, true)", next, ok, nextPbi)
 	}
+}
 
-	// Clone preserves state and Refocus swaps statement in-place.
+func TestPlanBuilderInput_CloneAndRefocus(t *testing.T) {
+	pbi, hCtx := newDefaultPlanBuilderInput(t, "SELECT 1")
+	pbi.SetReadOnly(true)
+	pbi.SetCreateMaterializedView(true)
+
+	nextPbi, err := planbuilderinput.NewPlanBuilderInput(
+		nil, hCtx, &sqlparser.Show{}, nil, nil, nil, nil, nil, nil,
+	)
+	if err != nil {
+		t.Fatalf("NewPlanBuilderInput(next) error: %v", err)
+	}
+	pbi.WithNext(nextPbi)
+
 	cloned := pbi.Clone()
 	if !cloned.IsReadOnly() || !cloned.IsCreateMaterializedView() {
 		t.Fatal("Clone() did not preserve flags")
@@ -206,15 +232,54 @@ func TestPlanBuilderInput_StatementTypeGetters(t *testing.T) {
 	assertMatch("Update", &sqlparser.Update{}, func(p planbuilderinput.PlanBuilderInput) bool { _, ok := p.GetUpdate(); return ok })
 }
 
+type pgSetupQueryCase struct {
+	name         string
+	rawQuery     string
+	wantOK       bool
+	wantSelect   bool
+	wantCol      string
+	wantFirstVal string
+}
+
+func assertPGSetupQueryCase(t *testing.T, tc pgSetupQueryCase) {
+	t.Helper()
+	pbi, err := planbuilderinput.NewPlanBuilderInput(
+		nil, newTestHandlerCtx(tc.rawQuery), &sqlparser.Select{}, nil, nil, nil, nil, nil, nil,
+	)
+	if err != nil {
+		t.Fatalf("NewPlanBuilderInput() error: %v", err)
+	}
+	sel, ok := planbuilderinput.IsPGSetupQuery(pbi)
+	if ok != tc.wantOK {
+		t.Fatalf("IsPGSetupQuery() ok = %t, want %t", ok, tc.wantOK)
+	}
+	if !tc.wantSelect && sel != nil {
+		t.Fatalf("IsPGSetupQuery() select = %v, want nil", sel)
+	}
+	if !tc.wantSelect {
+		return
+	}
+	if sel == nil {
+		t.Fatal("IsPGSetupQuery() select = nil, want non-nil")
+	}
+	cols := sel.GetColumns()
+	if len(cols) == 0 || cols[0].GetName() != tc.wantCol {
+		t.Fatalf("columns = %v, want first column %q", cols, tc.wantCol)
+	}
+	if tc.wantFirstVal == "" {
+		return
+	}
+	rows, readErr := sel.GetRows().Read()
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		t.Fatalf("GetRows().Read() error: %v", readErr)
+	}
+	if len(rows) != 1 || rows[0][tc.wantCol] != tc.wantFirstVal {
+		t.Fatalf("rows = %v, want [{%s: %q}]", rows, tc.wantCol, tc.wantFirstVal)
+	}
+}
+
 func TestIsPGSetupQuery(t *testing.T) {
-	cases := []struct {
-		name         string
-		rawQuery     string
-		wantOK       bool
-		wantSelect   bool
-		wantCol      string
-		wantFirstVal string
-	}{
+	cases := []pgSetupQueryCase{
 		{
 			name:     "pg_class and pg_namespace catalog query with extra whitespace",
 			rawQuery: "select relname,   nspname, relkind from pg_catalog.pg_class c, pg_catalog.pg_namespace n where relkind in ('r', 'v', 'm', 'f') and nspname not in ('pg_catalog', 'information_schema', 'pg_toast', 'pg_temp_1') and n.oid = relnamespace order by nspname, relname",
@@ -265,38 +330,7 @@ func TestIsPGSetupQuery(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pbi, err := planbuilderinput.NewPlanBuilderInput(
-				nil, newTestHandlerCtx(tc.rawQuery), &sqlparser.Select{}, nil, nil, nil, nil, nil, nil,
-			)
-			if err != nil {
-				t.Fatalf("NewPlanBuilderInput() error: %v", err)
-			}
-			sel, ok := planbuilderinput.IsPGSetupQuery(pbi)
-			if ok != tc.wantOK {
-				t.Fatalf("IsPGSetupQuery() ok = %t, want %t", ok, tc.wantOK)
-			}
-			if !tc.wantSelect {
-				if sel != nil {
-					t.Fatalf("IsPGSetupQuery() select = %v, want nil", sel)
-				}
-				return
-			}
-			if sel == nil {
-				t.Fatal("IsPGSetupQuery() select = nil, want non-nil")
-			}
-			cols := sel.GetColumns()
-			if len(cols) == 0 || cols[0].GetName() != tc.wantCol {
-				t.Fatalf("columns = %v, want first column %q", cols, tc.wantCol)
-			}
-			if tc.wantFirstVal != "" {
-				rows, readErr := sel.GetRows().Read()
-				if readErr != nil && !errors.Is(readErr, io.EOF) {
-					t.Fatalf("GetRows().Read() error: %v", readErr)
-				}
-				if len(rows) != 1 || rows[0][tc.wantCol] != tc.wantFirstVal {
-					t.Fatalf("rows = %v, want [{%s: %q}]", rows, tc.wantCol, tc.wantFirstVal)
-				}
-			}
+			assertPGSetupQueryCase(t, tc)
 		})
 	}
 }
