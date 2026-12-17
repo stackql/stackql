@@ -1,5 +1,6 @@
 *** Settings ***
 Resource          ${CURDIR}/stackql.resource
+Suite Setup       Wait For Server    http://127.0.0.1:${MOCKSERVER_PORT_NATIVE_TEST}/casing/echo
 Test Teardown     Stackql Per Test Teardown
 Documentation     EXEC plan building against methods whose 2xx response schema lacks a
 ...               property matching an exec parameter (stackql #705 / #726, any-sdk #132).
