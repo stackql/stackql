@@ -32,6 +32,26 @@ components:
           type: string
         ok:
           type: boolean
+    purchase_body:
+      type: object
+      required: [domain, consent]
+      properties:
+        consent:
+          type: object
+          properties:
+            agreedBy:
+              type: string
+        domain:
+          type: string
+        period:
+          type: integer
+  requestBodies:
+    purchase:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/purchase_body'
   x-stackQL-resources:
     settings:
       id: stackql_native_test.coerce.settings
@@ -74,6 +94,40 @@ components:
         replace:
           - $ref: '#/components/x-stackQL-resources/settings/methods/replace'
         delete: []
+    config_maps:
+      id: stackql_native_test.coerce.config_maps
+      name: config_maps
+      methods:
+        update:
+          operation:
+            $ref: '#/paths/~1coerce~1merge~1{name}/patch'
+          request:
+            mediaType: application/merge-patch+json
+            nativeCasing: camel
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $
+      sqlVerbs:
+        update:
+          - $ref: '#/components/x-stackQL-resources/config_maps/methods/update'
+    purchases:
+      id: stackql_native_test.coerce.purchases
+      name: purchases
+      methods:
+        insert:
+          operation:
+            $ref: '#/paths/~1coerce~1purchase/post'
+          request:
+            mediaType: application/json
+            nativeCasing: camel
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $
+      sqlVerbs:
+        insert:
+          - $ref: '#/components/x-stackQL-resources/purchases/methods/insert'
 paths:
   /coerce/echo:
     post:
@@ -140,3 +194,55 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: Echo the received body (REPLACE)
+  /coerce/merge/{name}:
+    patch:
+      operationId: coerce/merge/patch
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/apply-patch+cbor:
+            schema: {type: string}
+          application/apply-patch+yaml:
+            schema: {type: string}
+          application/json-patch+json:
+            schema: {type: string}
+          application/merge-patch+json:
+            schema:
+              type: object
+              properties:
+                data:
+                  type: object
+                  additionalProperties:
+                    type: string
+          application/strategic-merge-patch+json:
+            schema: {type: string}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings_response'
+      servers:
+        - url: http://localhost:1070
+      summary: Echo the received merge patch
+  /coerce/purchase:
+    post:
+      operationId: coerce/purchase/post
+      requestBody:
+        $ref: '#/components/requestBodies/purchase'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings_response'
+      servers:
+        - url: http://localhost:1070
+      summary: Echo the received purchase body

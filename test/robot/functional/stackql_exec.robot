@@ -48,3 +48,39 @@ Exec Method Whose Response Omits The Exec Parameter Projects Response Row
     ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
     ...    select status, request_id from (exec stackql_native_test.casing.activate.activate @id \= 'x');
     ...    | ACTIVE | req-activate-1 |
+
+Show Methods Lists Required Fields Of Referenced Request Body
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    show methods in stackql_native_test.coerce.purchases;
+    ...    data__consent, data__domain
+
+Show Insert Templates Referenced Request Body
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    show insert into stackql_native_test.coerce.purchases;
+    ...    data__domain
+
+Insert Sends Referenced Request Body
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    insert into stackql_native_test.coerce.purchases(data__domain, data__consent) select 'new.example', '{"agreedBy":"203.0.113.5"}' returning echoed_body;
+    ...    {"consent":{"agreedBy":"203.0.113.5"},"domain":"new.example"}
