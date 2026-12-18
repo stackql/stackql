@@ -323,6 +323,16 @@ components:
         insert: []
         delete: []
         update: []
+    echo_resolved:
+      id: stackql_native_test.casing.echo_resolved
+      name: echo_resolved
+      methods:
+        select:
+          operation: {$ref: '#/paths/~1casing~1echo_resolved/post'}
+          request: {mediaType: application/json}
+          response: {mediaType: application/json, openAPIDocKey: '200', objectKey: $}
+      sqlVerbs:
+        select: [{$ref: '#/components/x-stackQL-resources/echo_resolved/methods/select'}]
 paths:
   /casing/echo:
     get:
@@ -358,6 +368,29 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: Echo received request body
+  /casing/echo_resolved:
+    post:
+      operationId: casing/echo_resolved/post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, state]
+              properties:
+                model: {type: string}
+                state: {type: string}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  model: {type: string}
+                  echoed_body: {type: string}
   /casing/echo_strict:
     get:
       operationId: casing/echo_strict/get

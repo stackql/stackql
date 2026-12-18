@@ -71,6 +71,10 @@ def create_app() -> Flask:
             }
         )
 
+    @app.post("/casing/echo_resolved")
+    def casing_echo_resolved_post():
+        return jsonify({"model": "jev-1.13.0", "echoed_body": request.get_data(as_text=True)})
+
     @app.get("/casing/echo_header")
     def casing_echo_header_get():
         # Kebab-case wire header; the SQL side addresses it as openai_organization.
