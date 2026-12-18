@@ -29,6 +29,22 @@ components:
             $ref: '#/components/schemas/cursor_item'
         next_page:
           type: string
+    next_link_response:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/cursor_item'
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              rel:
+                type: string
+              href:
+                type: string
   x-stackQL-resources:
     items:
       id: stackql_native_test.cursor.items
@@ -83,6 +99,83 @@ components:
         delete: []
         insert: []
         update: []
+    items_marker:
+      id: stackql_native_test.cursor.items_marker
+      name: items_marker
+      title: Items (last name as marker)
+      config:
+        pagination:
+          requestToken:
+            key: marker
+            location: query
+          responseToken:
+            key: '$[-1:].name'
+            location: body
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1cursor~1items_marker/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_marker/methods/select'
+        delete: []
+        insert: []
+        update: []
+    items_next_link:
+      id: stackql_native_test.cursor.items_next_link
+      name: items_next_link
+      title: Items (next link filter)
+      config:
+        pagination:
+          requestToken:
+            key: ''
+            location: request
+          responseToken:
+            key: '$.links[?(@.rel=="next")].href'
+            location: body
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1cursor~1items_next_link/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_next_link/methods/select'
+        delete: []
+        insert: []
+        update: []
+    items_bad_filter:
+      id: stackql_native_test.cursor.items_bad_filter
+      name: items_bad_filter
+      title: Items (unsupported link filter)
+      config:
+        pagination:
+          requestToken:
+            key: ''
+            location: request
+          responseToken:
+            key: '$.links[?(@.rel!="next")].href'
+            location: body
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1cursor~1items_next_link/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_bad_filter/methods/select'
+        delete: []
+        insert: []
+        update: []
 paths:
   /cursor/items:
     get:
@@ -103,3 +196,31 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: List items across three cursor pages
+  /cursor/items_marker:
+    get:
+      operationId: cursor/items_marker/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/cursor_item'
+      servers:
+        - url: http://localhost:1070
+      summary: List items after the marker
+  /cursor/items_next_link:
+    get:
+      operationId: cursor/items_next_link/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/next_link_response'
+      servers:
+        - url: http://localhost:1070
+      summary: List items with pagination links

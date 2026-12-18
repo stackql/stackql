@@ -85,6 +85,24 @@ components:
         delete: []
         insert: []
         update: []
+    items_zero_based:
+      id: stackql_native_test.paged.items_zero_based
+      name: items_zero_based
+      title: Items (zero-based page_number pagination)
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1paged~1items_zero_based/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_zero_based/methods/select'
+        delete: []
+        insert: []
+        update: []
 paths:
   /paged/items:
     get:
@@ -112,3 +130,16 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: List items with no page-count terminator
+  /paged/items_zero_based:
+    get:
+      operationId: paged/items_zero_based/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/paged_items_response'
+      servers:
+        - url: http://localhost:1070
+      summary: List items starting at page zero
