@@ -24,6 +24,18 @@ Update Set String Literals Coerced To Number And Boolean
     ...    update stackql_native_test.coerce.settings set data__backup_period_in_hours \= '24', data__enabled \= 'true' where service_id \= 'svc-1' returning echoed_body;
     ...    {"backupPeriodInHours":24,"enabled":true}
 
+Update Pinned Merge Patch Sends Object Body
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    update stackql_native_test.coerce.config_maps set data__data \= '{"k2":"v2"}' where name \= 'it-cm' returning echoed_body;
+    ...    {"data":{"k2":"v2"}}
+
 Replace Set String Literals Coerced To Number And Boolean
     [Documentation]    The PUT (REPLACE) path sends the same coerced shape.
     Should StackQL Exec Inline Contain

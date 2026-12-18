@@ -119,6 +119,14 @@ def create_app() -> Flask:
     def coerce_echo_put(service_id):
         return _coerce_echo(service_id)
 
+    @app.patch("/coerce/merge/<name>")
+    def coerce_merge_patch(name):
+        return _coerce_echo(name)
+
+    @app.post("/coerce/purchase")
+    def coerce_purchase_post():
+        return _coerce_echo("")
+
     @app.get("/casing/echo_strict")
     def casing_echo_strict_get():
         # Same echo semantics as /casing/echo; the spec-side difference is that
@@ -136,6 +144,10 @@ def create_app() -> Flask:
     @app.get("/casing/echo_filter")
     def casing_echo_filter_get():
         return jsonify({"echoed_query": request.query_string.decode("utf-8")})
+
+    @app.get("/casing/echo_bracket")
+    def casing_echo_bracket_get():
+        return jsonify({"echoed_query": _raw_query()})
 
     @app.get("/casing/access_keys")
     def casing_access_keys():
