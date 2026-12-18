@@ -64,6 +64,36 @@ GraphQL Pagination Follows Cursor In Wire Request
     ...    select name, wire_after from stackql_native_test.graph.things limit 42;
     ...    c1
 
+GraphQL Omitted Optional Argument Pages Without It
+    [Documentation]    Regression for https://github.com/stackql-labs/omnisdk/issues/79.
+    ...    Follow both cursors without supplying name_prefix.
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name, rank, wire_after from stackql_native_test.graph.optional_things order by rank;
+    ...    name,rank,wire_after\nred,1,\ngreen,2,\nblue,3,c1\nyellow,4,c1\npurple,5,c3
+    ...    stackql_output=csv
+
+GraphQL Declared Limit Argument Omitted Without SQL LIMIT
+    [Documentation]    Regression for https://github.com/stackql-labs/omnisdk/issues/80.
+    ...    Without SQL LIMIT, every page omits first.
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name, wire_first from stackql_native_test.graph.optional_things order by rank;
+    ...    name,wire_first\nred,0\ngreen,0\nblue,0\nyellow,0\npurple,0
+    ...    stackql_output=csv
+
 # ===========================================================================
 # Issue #684: pluggable cursor strategies (keyset / offset / page_info); each
 # mock endpoint reflects the strategy-specific wire argument into the rows.

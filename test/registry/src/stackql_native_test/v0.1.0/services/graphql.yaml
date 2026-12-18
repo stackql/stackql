@@ -100,6 +100,65 @@ paths:
                                       type: integer
                                     wire_after:
                                       type: string
+  /graphql/optional:
+    post:
+      parameters:
+        - in: query
+          name: name_prefix
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+      x-stackQL-graphQL:
+        url: http://localhost:1070/graphql
+        httpVerb: POST
+        responseSelection:
+          jsonPath: '$.data.things.edges[*].node'
+        cursor:
+          jsonPath: '$.data.things.edges[-1:].cursor'
+        query: >
+          query {
+            things({{ if .limit }}first: {{ .limit }} {{ end }}{{ if .name_prefix }}namePrefix: "{{ .name_prefix }}" {{ end }}{{ .cursor }}) {
+              edges { node { name rank } cursor }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
+      responses:
+        '200':
+          description: Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      things:
+                        type: object
+                        properties:
+                          edges:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                cursor:
+                                  type: string
+                                node:
+                                  type: object
+                                  properties:
+                                    name:
+                                      type: string
+                                    rank:
+                                      type: integer
+                                    wire_first:
+                                      type: integer
+                                    wire_after:
+                                      type: string
   /graphql/keyset:
     post:
       x-stackQL-graphQL:
@@ -294,6 +353,21 @@ components:
       sqlVerbs:
         select:
           - $ref: '#/components/x-stackQL-resources/things/methods/list'
+    optional_things:
+      id: stackql_native_test.graph.optional_things
+      name: optional_things
+      title: Things (GraphQL optional arguments)
+      methods:
+        list:
+          operation:
+            $ref: '#/paths/~1graphql~1optional/post'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: '$.data.things.edges[*].node'
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/optional_things/methods/list'
     keyset_things:
       id: stackql_native_test.graph.keyset_things
       name: keyset_things
