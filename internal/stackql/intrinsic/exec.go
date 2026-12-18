@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -117,8 +118,7 @@ func execFunc(ctx queryContext, node *sqlparser.Exec) func() internaldto.Executo
 				flushInterval:         input.getFlushInterval(),
 				table:                 sqldata.NewSQLTable(0, node.MethodName.Name.GetRawVal()),
 				typCfg:                ctx.GetTypingConfig(),
-				outputs:               []string{"*"},
-				emptyColumns:          func() []column { return execEmptyColumns(signature) },
+				outputs:               execOutputs(signature),
 			}
 			primed, readErr := newPrimedStream(stream)
 			if readErr != nil {
@@ -134,19 +134,13 @@ func execFunc(ctx queryContext, node *sqlparser.Exec) func() internaldto.Executo
 	}
 }
 
-func execEmptyColumns(signature omnisdk.MethodSignature) []column {
-	if signature == nil {
-		return nil
+// execOutputs are the columns SHOWRESULTS lists: the method's declared
+// columns in SELECT * order, else every key of the first row.
+func execOutputs(signature omnisdk.MethodSignature) []string {
+	if signature == nil || len(signature.Columns()) == 0 {
+		return []string{starOutput}
 	}
-	names := signature.Columns()
-	if len(names) == 0 {
-		return nil
-	}
-	fields := omnisdk.Row{}
-	for _, name := range names {
-		fields[name] = nil
-	}
-	return outputColumns([]string{"*"}, []omnisdk.Row{fields})
+	return slices.Sorted(slices.Values(signature.Columns()))
 }
 
 // An EXEC used as a read source is a statement-local SDK relation.

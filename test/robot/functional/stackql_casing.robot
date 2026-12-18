@@ -445,6 +445,16 @@ Bodyless Exec With Metadata Only Request Block Dispatches Snake Args
     ...    exec stackql_native_test.casing.echo_bodyless.exec_by_id @binary_id \= 'b2', @vpc_id \= 'v2';
     ...    The operation was despatched successfully
 
+Exec Show Results Hint Returns Response Rows
+    [Documentation]    EXEC /*+ SHOWRESULTS */ returns the response rows instead of
+    ...    only the despatch message (stackql#992).
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    exec /*+ SHOWRESULTS */ stackql_native_test.casing.activate.activate @id \= 'a1';
+    ...    request_id,status\nreq-activate-1,ACTIVE
+    ...    stackql_output=csv
+
 Bodyless Exec Rejects Payload Without Panic
     [Documentation]    Negative: supplying @@json to a method with no request body
     ...    schema errors cleanly (the nil schema is guarded) instead of dereferencing nil.
