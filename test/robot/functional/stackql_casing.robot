@@ -166,6 +166,16 @@ Describe Extended Shows Snake Case Aliases
     ...    describe extended stackql_native_test.casing.echo;
     ...    vpc_id
 
+Describe Extended Snake Case Aliases Carry Descriptions
+    [Documentation]    DESCRIBE EXTENDED lists each response property's description
+    ...    against its snake alias column (stackql#993).
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    describe extended stackql_native_test.casing.access_keys;
+    ...    name,type,description\naccess_key_id,string,Access key identifier\nstatus,string,Key status\nuser_name,string,IAM user that owns the key
+    ...    stackql_output=csv
+
 Select Star Projects Snake Aliased Values
     [Documentation]    SELECT * expands to snake-aliased columns (any-sdk GetAllColumns
     ...    parity fix). Before the fix the wire-cased identifiers resolved as string
