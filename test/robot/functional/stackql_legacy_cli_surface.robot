@@ -102,6 +102,9 @@ Legacy Show Extended Services JSON Is Array
 Legacy Show Extended Resources JSON Is Array
     Legacy Exec Should Contain    SHOW EXTENDED RESOURCES FROM google.compute;    [{"description":    stackql_output=json
 
+Legacy Show Extended Methods JSON Carries Operation Description
+    Legacy Exec Should Contain    SHOW EXTENDED METHODS IN google.compute.instances;    Retrieves the list of instances contained within    stackql_output=json
+
 Legacy Describe Resource JSON Is Array
     Legacy Exec Should Contain    DESCRIBE google.compute.instances;    [{"name":    stackql_output=json
 
