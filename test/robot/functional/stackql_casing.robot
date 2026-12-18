@@ -234,6 +234,28 @@ Boolean Column Compares Equal To One And True
     ...    select echoed_body, ok from stackql_native_test.casing.echo_post where ok \= 1 and ok \= true;
     ...    {}
 
+Snake Case Alias Keeps Declared Field Over Undeclared Duplicate
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select identifier, pool_mode, connection_string from stackql_native_test.casing.pooler_configs;
+    ...    identifier,pool_mode,connection_string\nref-1,transaction,postgresql://snake
+    ...    stackql_output=csv
+
+Snake Case Query Parameter Alias Pushed Down With Detail Method First
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select id, echoed_query from stackql_native_test.casing.agents where group_id \= 'decent_dropsy';
+    ...    groupId\=decent_dropsy
+
+Snake Case Alias Of Dotted Query Parameter Sends Wire Name
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select echoed_query from stackql_native_test.casing.echo_dotted where date_from \= '2026-01-01';
+    ...    date.from\=2026-01-01
+
 Hyphenated Wire Header Resolves From Snake Where Key
     [Documentation]    any-sdk #119: ToSnake treats '-' as a word boundary, so the
     ...    kebab-case wire header openai-organization is addressable as

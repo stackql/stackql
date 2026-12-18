@@ -88,6 +88,12 @@ components:
           type: string
         requestId:
           type: string
+    agent:
+      type: object
+      properties:
+        id: {type: string}
+        group_id: {type: string}
+        echoed_query: {type: string}
   x-stackQL-resources:
     access_keys:
       id: stackql_native_test.casing.access_keys
@@ -333,6 +339,40 @@ components:
           response: {mediaType: application/json, openAPIDocKey: '200', objectKey: $}
       sqlVerbs:
         select: [{$ref: '#/components/x-stackQL-resources/echo_resolved/methods/select'}]
+    pooler_configs:
+      id: stackql_native_test.casing.pooler_configs
+      name: pooler_configs
+      methods:
+        list:
+          operation: {$ref: '#/paths/~1casing~1pooler_configs/get'}
+          response: {mediaType: application/json, objectKey: $.items}
+      sqlVerbs:
+        select: [{$ref: '#/components/x-stackQL-resources/pooler_configs/methods/list'}]
+    agents:
+      id: stackql_native_test.casing.agents
+      name: agents
+      methods:
+        get:
+          operation: {$ref: '#/paths/~1casing~1agents~1{agent_id}/get'}
+          response: {mediaType: application/json, objectKey: $.data}
+        list:
+          operation: {$ref: '#/paths/~1casing~1agents/get'}
+          request: {nativeCasing: camel}
+          response: {mediaType: application/json, objectKey: $.data.items}
+      sqlVerbs:
+        select:
+          - {$ref: '#/components/x-stackQL-resources/agents/methods/get'}
+          - {$ref: '#/components/x-stackQL-resources/agents/methods/list'}
+    echo_dotted:
+      id: stackql_native_test.casing.echo_dotted
+      name: echo_dotted
+      methods:
+        select:
+          operation: {$ref: '#/paths/~1casing~1echo_dotted/get'}
+          request: {nativeCasing: camel}
+          response: {mediaType: application/json, objectKey: $}
+      sqlVerbs:
+        select: [{$ref: '#/components/x-stackQL-resources/echo_dotted/methods/select'}]
 paths:
   /casing/echo:
     get:
@@ -547,3 +587,63 @@ paths:
                 properties:
                   LastUsedDate: {type: string, nullable: true}
                   Region: {type: string}
+  /casing/pooler_configs:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        identifier: {type: string}
+                        pool_mode: {type: string}
+                        connection_string: {type: string}
+  /casing/agents:
+    get:
+      parameters:
+        - {in: query, name: groupId, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/agent'}
+  /casing/agents/{agent_id}:
+    get:
+      parameters:
+        - {in: path, name: agent_id, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {$ref: '#/components/schemas/agent'}
+  /casing/echo_dotted:
+    get:
+      parameters:
+        - {in: query, name: date.from, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/echo_query_only_response'

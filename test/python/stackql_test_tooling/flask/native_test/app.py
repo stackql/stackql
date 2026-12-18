@@ -169,6 +169,31 @@ def create_app() -> Flask:
             used = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         return jsonify(LastUsedDate=used, Region="eu-west-1")
 
+    @app.get("/casing/pooler_configs")
+    def casing_pooler_configs():
+        # Undeclared connectionString aliases onto the declared connection_string.
+        return jsonify({"items": [{
+            "identifier": "ref-1",
+            "pool_mode": "transaction",
+            "connection_string": "postgresql://snake",
+            "connectionString": "postgresql://camel",
+        }]})
+
+    def _agent():
+        return {"id": "a1", "group_id": "decent_dropsy", "echoed_query": _raw_query()}
+
+    @app.get("/casing/agents")
+    def casing_agents_list():
+        return jsonify({"data": {"items": [_agent()]}})
+
+    @app.get("/casing/agents/<agent_id>")
+    def casing_agents_get(agent_id):
+        return jsonify({"data": _agent()})
+
+    @app.get("/casing/echo_dotted")
+    def casing_echo_dotted_get():
+        return jsonify({"echoed_query": _raw_query()})
+
     # ---- OCI request signing (oci_signing_v1) target -----------------------
 
     @app.get("/oci/buckets")
