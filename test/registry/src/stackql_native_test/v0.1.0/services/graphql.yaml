@@ -11,6 +11,33 @@ info:
 servers:
   - url: http://localhost:1070
 paths:
+  /graphql/projects:
+    post:
+      requestBody: &project_body
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses: &project_responses
+        '200':
+          description: GraphQL mutation response
+          content:
+            application/json:
+              schema:
+                type: object
+  /graphql/projects/{id}:
+    patch:
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody: *project_body
+      responses: *project_responses
   /graphql/transformed:
     post:
       x-stackql-protocol: graphql
@@ -310,6 +337,28 @@ components:
         wire_after:
           type: string
   x-stackQL-resources:
+    projects:
+      id: stackql_native_test.graph.projects
+      name: projects
+      methods:
+        create:
+          operation:
+            $ref: '#/paths/~1graphql~1projects/post'
+          response: &project_response
+            mediaType: application/json
+            openAPIDocKey: '200'
+            transform:
+              type: golang_template_json_v0.3.0
+              body: '{{- if index . "errors" -}}{{- $m := "" -}}{{- range $i, $e := index . "errors" -}}{{- if $i -}}{{- $m = printf "%s; %v" $m (index $e "message") -}}{{- else -}}{{- $m = printf "%v" (index $e "message") -}}{{- end -}}{{- end -}}{{ getRegexpFirstMatch (printf "graphql error: %s" $m) "^(no_graphql_errors)$" }}{{- else -}}{{ toJson . }}{{- end -}}'
+        update:
+          operation:
+            $ref: '#/paths/~1graphql~1projects~1{id}/patch'
+          response: *project_response
+      sqlVerbs:
+        insert:
+          - $ref: '#/components/x-stackQL-resources/projects/methods/create'
+        update:
+          - $ref: '#/components/x-stackQL-resources/projects/methods/update'
     transformed_things:
       id: stackql_native_test.graph.transformed_things
       name: transformed_things

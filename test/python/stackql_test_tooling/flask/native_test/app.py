@@ -220,6 +220,11 @@ def create_app() -> Flask:
             ]
         return jsonify({"value": people, "@odata.count": len(people)})
 
+    @app.post("/graphql/projects")
+    @app.patch("/graphql/projects/<project_id>")
+    def graphql_project_mutation(project_id=None):
+        return jsonify(errors=[{"message": "Project name is not available"}], data=None)
+
     # ---- GraphQL cursor pagination -----------------------------------------
 
     _things = [

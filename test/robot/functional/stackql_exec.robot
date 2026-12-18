@@ -85,3 +85,54 @@ Insert Sends Referenced Request Body
     ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
     ...    insert into stackql_native_test.coerce.purchases(data__domain, data__consent) select 'new.example', '{"agreedBy":"203.0.113.5"}' returning echoed_body;
     ...    {"consent":{"agreedBy":"203.0.113.5"},"domain":"new.example"}
+
+Insert Fails With Response Transform API Message
+    Mutation Should Report Project Error
+    ...    insert into stackql_native_test.graph.projects(data__name) select 'trigger-error';
+
+Update Fails With Response Transform API Message
+    Mutation Should Report Project Error
+    ...    update stackql_native_test.graph.projects set data__name \= 'trigger-error' where id \= 'p1';
+
+Show Insert Accepts Get Method Whose Name Contains Listings
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    show insert into stackql_native_test.coerce.listings;
+    ...    INSERT INTO stackql_native_test.coerce.listings
+    ...    stackql_output=csv
+
+Show Methods Reports Why A Method Does Not Resolve
+    Exec Error Should Include And Exclude
+    ...    show methods in stackql_native_test.coerce.unread;
+    ...    self_read_returns_data needs a get/select detail method
+    ...    declares no method
+
+*** Keywords ***
+Mutation Should Report Project Error
+    [Arguments]    ${query}
+    Exec Error Should Include And Exclude
+    ...    ${query}
+    ...    no match found for pattern "^(no_graphql_errors)$" in input "graphql error: Project name is not available"
+    ...    The operation was despatched successfully
+
+Exec Error Should Include And Exclude
+    [Arguments]    ${query}    ${expected}    ${unexpected}
+    Should StackQL Exec Inline Contain Stderr
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${query}
+    ...    ${expected}
+    ...    stderr=${OUTPUT DIR}/${TEST NAME}.stderr
+    ${stderr} =    Get File    ${OUTPUT DIR}/${TEST NAME}.stderr
+    Should Not Contain    ${stderr}    ${unexpected}

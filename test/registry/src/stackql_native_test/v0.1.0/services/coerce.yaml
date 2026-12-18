@@ -128,6 +128,36 @@ components:
       sqlVerbs:
         insert:
           - $ref: '#/components/x-stackQL-resources/purchases/methods/insert'
+    listings:
+      id: stackql_native_test.coerce.listings
+      name: listings
+      config:
+        lifecycle: {state_derivation: self_read_returns_data, interval: 1s, max_attempts: 3}
+      methods:
+        create:
+          operation: {$ref: '#/paths/~1lifecycle~1listings/post'}
+          response: {mediaType: application/json, openAPIDocKey: '200'}
+        listings_get:
+          operation: {$ref: '#/paths/~1lifecycle~1listings~1{id}/get'}
+          response: {mediaType: application/json, openAPIDocKey: '200'}
+      sqlVerbs:
+        insert: [{$ref: '#/components/x-stackQL-resources/listings/methods/create'}]
+        select: [{$ref: '#/components/x-stackQL-resources/listings/methods/listings_get'}]
+    unread:
+      id: stackql_native_test.coerce.unread
+      name: unread
+      config:
+        lifecycle: {state_derivation: self_read_returns_data, interval: 1s, max_attempts: 3}
+      methods:
+        create:
+          operation: {$ref: '#/paths/~1lifecycle~1unread/post'}
+          response: {mediaType: application/json, openAPIDocKey: '200'}
+        list:
+          operation: {$ref: '#/paths/~1lifecycle~1unread/get'}
+          response: {mediaType: application/json, openAPIDocKey: '200'}
+      sqlVerbs:
+        insert: [{$ref: '#/components/x-stackQL-resources/unread/methods/create'}]
+        select: [{$ref: '#/components/x-stackQL-resources/unread/methods/list'}]
 paths:
   /coerce/echo:
     post:
@@ -246,3 +276,44 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: Echo the received purchase body
+  /lifecycle/listings:
+    post:
+      operationId: lifecycle/listings/post
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {id: {type: string}}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+  /lifecycle/listings/{id}:
+    get:
+      operationId: lifecycle/listings/get
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+  /lifecycle/unread:
+    post:
+      operationId: lifecycle/unread/post
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
+    get:
+      operationId: lifecycle/unread/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: object}
