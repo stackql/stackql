@@ -213,6 +213,27 @@ Base Fallback Body Sent When No Body Params
     ...    select echoed_body, ok from stackql_native_test.casing.echo_post;
     ...    {}
 
+Select Body Input Is Not Reapplied As Row Filter
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select model, echoed_body from stackql_native_test.casing.echo_resolved where model \= 'jev-latest' and state \= 'open';
+    ...    jev-1.13.0
+
+Select Data Prefixed Body Input Is Not Reapplied As Row Filter
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select model, echoed_body from stackql_native_test.casing.echo_resolved where data__model \= 'jev-latest' and data__state \= 'open';
+    ...    jev-1.13.0
+
+Boolean Column Compares Equal To One And True
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select echoed_body, ok from stackql_native_test.casing.echo_post where ok \= 1 and ok \= true;
+    ...    {}
+
 Hyphenated Wire Header Resolves From Snake Where Key
     [Documentation]    any-sdk #119: ToSnake treats '-' as a word boundary, so the
     ...    kebab-case wire header openai-organization is addressable as
