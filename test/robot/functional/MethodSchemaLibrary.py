@@ -25,6 +25,12 @@ class MethodSchemaLibrary(ProviderSessionLibrary):
             "put": {"operationId": "putXml", "requestBody": {"content": {"application/xml": {"schema": {"type": "object", "properties": {
                 "LifecycleConfiguration": {"$ref": "#/components/schemas/Lifecycle"}}}}}}, "responses": {"204": {"description": "accepted"}}},
             "get": {"operationId": "getXml", "responses": {"200": {"content": {"application/xml": {"schema": {"$ref": "#/components/schemas/Lifecycle"}}}}}}}
+        doc["paths"]["/abilities"] = {"get": {"operationId": "listAbilities", "responses": {"200": {"content": {"application/json": {"schema": {
+            "type": "object", "properties": {"abilities": {"type": "array", "items": {"type": "string"}}}}}}}}}}
+        doc["components"]["x-stackQL-resources"]["abilities"] = {"id": "widgets.things.abilities", "name": "abilities",
+            "methods": {"list": {"operation": {"$ref": "#/paths/~1abilities/get"},
+                "response": {"mediaType": "application/json", "openAPIDocKey": "200", "objectKey": "$.abilities"}}},
+            "sqlVerbs": {"select": [{"$ref": "#/components/x-stackQL-resources/abilities/methods/list"}]}}
         for operations in doc["paths"].values():
             for operation in operations.values():
                 operation["parameters"] = [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}},
@@ -44,6 +50,24 @@ class MethodSchemaLibrary(ProviderSessionLibrary):
             assert result.stderr.strip(), "invalid discovery controls were accepted"
         assert not self.calls, "metadata discovery called the provider"
         return json.loads(result.stdout) if success else result.stderr
+
+    def select_sql(self, sql):
+        # Row reads call the provider, so the no-call assertion does not apply.
+        self.env["ROBOT_IAC_FIXTURE_TOKEN"] = "abilities-token"
+        auth = ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_IAC_FIXTURE_TOKEN"}})]
+        result = subprocess.run(self.prefix + ["exec", sql] + self.flags + auth, env=self.env, capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0 and not result.stderr.strip(), result.stdout + result.stderr
+        return json.loads(result.stdout)
+
+    def scalar_array_select_returns_one_column_rows(self):
+        rows = self.select_sql("SELECT * FROM widgets.things.abilities WHERE region = 'east';")
+        assert rows == [{"abilities": "teams"}, {"abilities": "sso"}, {"abilities": "advanced_permissions"}], rows
+        rows = self.select_sql("SELECT COUNT(*) AS n FROM widgets.things.abilities WHERE region = 'east';")
+        assert len(rows) == 1 and str(rows[0]["n"]) == "3", rows
+
+    def describe_extended_scalar_array_lists_one_column(self):
+        rows = self.schema_sql("DESCRIBE EXTENDED widgets.things.abilities;")
+        assert [(row["name"], row["type"]) for row in rows or []] == [("abilities", "string")], rows
 
     @staticmethod
     def named(rows, name):

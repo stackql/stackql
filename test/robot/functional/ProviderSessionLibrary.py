@@ -63,6 +63,9 @@ class ProviderSessionLibrary:
                     children = {"root": ["a", "b"], "a": ["c"], "b": ["c"], "c": ["a"]}
                     self.iac_response([{"id": child} for child in children[parent]])
                     return
+                if urlparse(self.path).path == "/abilities":
+                    self.iac_response({"abilities": ["teams", "sso", "advanced_permissions"]})
+                    return
                 if urlparse(self.path).path == "/iac-widget":
                     owner.iac_calls.append("read")
                     identity = parse_qs(urlparse(self.path).query).get("id", [""])[0]

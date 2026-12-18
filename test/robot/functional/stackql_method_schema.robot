@@ -1,5 +1,5 @@
 *** Settings ***
-Documentation     Typed, bounded method discovery through SQL and MCP; no provider requests.
+Documentation     Typed, bounded method discovery through SQL and MCP; discovery makes no provider requests.
 Resource          ${CURDIR}/stackql.resource
 Library           MethodSchemaLibrary.py
 Suite Setup       Prepare Method Schemas    ${STACKQL_EXE}    ${EXECUTION_PLATFORM}    ${SQL_BACKEND_CFG_STR_CANONICAL}
@@ -17,6 +17,12 @@ Method Schema XML Request And Transformed Rows Have Nested Shape
 
 Method Schema Rejects Invalid Controls And Missing Paths
     Invalid Schema Controls Are Rejected
+
+Scalar Array Rows Select As One Column
+    Scalar Array Select Returns One Column Rows
+
+Describe Extended Scalar Array Has One Column
+    Describe Extended Scalar Array Lists One Column
 
 MCP Describe Method Applies Schema Controls
     Mcp Method Schema Controls Reach Backend

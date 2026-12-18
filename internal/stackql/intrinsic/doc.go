@@ -164,7 +164,7 @@ func docMethods(ctx queryContext, bundle, service, resource string) ([]relationM
 		out = append(out, relationMethod{
 			requiredParams: required,
 			name:           method.Name,
-			description:    method.OperationID,
+			description:    method.Description,
 			sqlVerb:        docSQLVerb(method.SQLVerb),
 		})
 	}
