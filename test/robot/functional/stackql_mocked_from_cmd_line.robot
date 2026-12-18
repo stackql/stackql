@@ -2211,6 +2211,43 @@ Google Compute Instance IAM Policy Select
     ...    ${SELECT_GOOGLE_COMPUTE_INSTANCE_IAM_POLICY}
     ...    ${SELECT_GOOGLE_COMPUTE_INSTANCE_IAM_POLICY_EXPECTED}
 
+Google Insert Into Resource Without Get Method
+    Should StackQL Exec Inline Equal Stderr
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    insert into google.cloudresourcemanager.tagBindings(data__parent, data__tagValue) select '//cloudresourcemanager.googleapis.com/projects/000000000000', 'tagValues/000000000000';
+    ...    The operation was despatched successfully
+
+Google Show Insert Into Resource Without Get Method
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    show insert into google.cloudresourcemanager.tagBindings;
+    ...    INSERT INTO google.cloudresourcemanager.tagBindings
+    ...    stackql_output=csv
+
+Google Show Methods In Resource Without Get Method
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    show methods in google.cloudresourcemanager.tagBindings;
+    ...    create
+
 Google IAM Policy Show Insert
     Should StackQL Exec Inline Equal
     ...    ${STACKQL_EXE}

@@ -271,6 +271,10 @@ def projects_testing_project_zones_australia_southeast1_a_acceleratorTypes_defec
 def projects_another_project_zones_australia_southeast1_a_acceleratorTypes():
     return render_template('route_22_template.json'), 200, {'Content-Type': 'application/json'}
 
+@app.route('/v3/tagBindings', methods=['POST'])
+def v3_tag_bindings_create():
+    return jsonify(name='operations/rctb.000', done=True)
+
 @app.route('/v3/projects/testproject:getIamPolicy', methods=['POST'])
 def v3_projects_testproject_getIamPolicy():
     return render_template('route_23_template.json'), 200, {'Content-Type': 'application/json'}
