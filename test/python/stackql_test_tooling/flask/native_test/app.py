@@ -292,6 +292,16 @@ def create_app() -> Flask:
         rows = [dict(item, wire_page=page) for item in window]
         return jsonify({"items": rows, "result_info": {"page": page}})
 
+    @app.get("/paged/items_zero_based")
+    def paged_items_zero_based():
+        page = request.args.get("page", 0, type=int)
+        names = [f"zero-item-{i}" for i in range(1, 6)]
+        rows = [{"name": name, "wire_page": page} for name in names[page * 2:page * 2 + 2]]
+        return jsonify({
+            "items": rows,
+            "result_info": {"page": page, "total_pages": 3},
+        })
+
     # ---- Link-header pagination (any-sdk #123) ------------------------------
 
     _linked_pages = {
@@ -387,6 +397,26 @@ def create_app() -> Flask:
         if next_page is not None:
             body["next_page"] = next_page
         return jsonify(body)
+
+    @app.get("/cursor/items_marker")
+    def cursor_items_marker():
+        names = ["M1", "M2", "M3", "M4", "M5"]
+        marker = request.args.get("marker")
+        if marker and marker not in names:
+            return jsonify({"error": "invalid marker"}), 400
+        start = names.index(marker) + 1 if marker else 0
+        return jsonify([{"name": name, "wire_query": _raw_query()} for name in names[start:start + 2]])
+
+    @app.get("/cursor/items_next_link")
+    def cursor_items_next_link():
+        names = ["L1", "L2", "L3", "L4", "L5"]
+        start = request.args.get("pageToken", 0, type=int)
+        rows = [{"name": name, "wire_query": _raw_query()} for name in names[start:start + 2]]
+        links = [{"rel": "self", "href": request.url}]
+        if start + 2 < len(names):
+            href = f'{request.host_url.rstrip("/")}{request.path}?pageToken={start + 2}'
+            links.append({"rel": "next", "href": href})
+        return jsonify({"items": rows, "links": links})
 
     # ---- GraphQL pluggable cursor strategies (issue 684) --------------------
 

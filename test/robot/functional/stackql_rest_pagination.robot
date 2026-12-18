@@ -42,6 +42,11 @@ Page Number Pagination Requests Successive Pages On The Wire
     ...    timeout=120s
     ...    on_timeout=terminate
 
+Page Number Pagination From Zero Reads First Page
+    ${output} =    Run Pagination Query
+    ...    select name, wire_page from stackql_native_test.paged.items_zero_based order by name;
+    Should Contain    ${output.stdout.splitlines()}    zero-item-1,0
+
 Page Number Pagination Missing Terminator Stops After One Page
     [Documentation]    Negative case: no total_pages terminator, so exactly one page
     ...                (2 rows) is fetched - never an infinite loop.
@@ -180,6 +185,22 @@ Cursor Request Token Default Encoding Unchanged
     ...    timeout=120s
     ...    on_timeout=terminate
 
+Marker Pagination From Last Element Traverses To Empty Page
+    ${output} =    Run Pagination Query
+    ...    select name, wire_query from stackql_native_test.cursor.items_marker order by name;
+    Should Contain    ${output.stdout.splitlines()}    M5,marker\=M4
+
+Next Link Filter Pagination Follows Rel Next
+    ${output} =    Run Pagination Query
+    ...    select name, wire_query from stackql_native_test.cursor.items_next_link order by name;
+    Should Contain    ${output.stdout.splitlines()}    L5,pageToken\=4
+
+Unsupported Token Filter Fails At Plan Time
+    ${output} =    Run Pagination Query
+    ...    select name from stackql_native_test.cursor.items_bad_filter;
+    Should Contain    ${output.stderr}    jsonpath: unsupported filter
+    Should Be Empty    ${output.stdout}
+
 JSON Pagination Produces One Projected Document Across Output Batches
     [Documentation]    The first provider page supplies 100 rows and the continuation
     ...                supplies one. JSON stdout must parse once, contain 101 ordered
@@ -273,6 +294,22 @@ Output Formats Emit A Complete Record Before The Next Page
     pptext   name\nearly\n                              later\n
 
 *** Keywords ***
+Run Pagination Query
+    [Arguments]    ${query}
+    ${output} =    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${query}
+    ...    stackql_output=csv
+    ...    timeout=120s
+    ...    on_timeout=terminate
+    RETURN    ${output}
+
 Output Is Visible Before Page Release
     [Arguments]    ${format}    ${prefix}    ${suffix}
     ${gate}=    Evaluate    "eager-" + uuid.uuid4().hex    modules=uuid
