@@ -172,7 +172,10 @@ func openStream(
 		AuthByProvider:        credentials,
 		Endpoint:              input.getEndpoint(),
 		InsecureSkipTLSVerify: input.getInsecureSkipTLSVerify() || ctx.GetRuntimeContext().AllowInsecure,
-		Tuning:                omnisdk.Tuning{RequestTimeout: apiRequestTimeout(ctx)},
+		Tuning: omnisdk.Tuning{
+			RequestTimeout:   apiRequestTimeout(ctx),
+			MaxResponseBytes: int64(ctx.GetRuntimeContext().HTTPMaxResponseBytes),
+		},
 	}
 	if err = configureCaller(ctx, &args); err != nil {
 		return nil, err

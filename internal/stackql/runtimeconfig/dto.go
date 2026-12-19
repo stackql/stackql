@@ -31,6 +31,7 @@ const (
 	DataflowDependencyMaxKey        string = "dataflow.dependency.max"
 	DataflowComponentsMaxKey        string = "dataflow.components.max"
 	HTTPLogEnabledKey               string = "http.log.enabled"
+	HTTPMaxResponseBytesKey         string = "http.response.maxBytes"
 	HTTPMaxResultsKey               string = "http.response.maxResults"
 	HTTPPAgeLimitKey                string = "http.response.pageLimit"
 	HTTPProxyHostKey                string = "http.proxy.host"

@@ -302,6 +302,57 @@ AWS S3 Objects Null Select Simple
     ...    ${SELECT_AWS_S3_OBJECTS_NULL_EXPECTED}
     ...    ${CURDIR}/tmp/AWS-S3-Objects-Null-Select-Simple.tmp
 
+HTTP Response Max Bytes Rejects Oversized Response
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${SELECT_AWS_S3_OBJECTS}
+    ...    Key,Size,StorageClass
+    ...    \-o\=csv
+    ...    \-\-http.response.maxBytes\=256
+    ...    stdout=${CURDIR}/tmp/HTTP-Response-Max-Bytes-Rejects-Oversized-Response.tmp
+    ...    stderr=${CURDIR}/tmp/HTTP-Response-Max-Bytes-Rejects-Oversized-Response-stderr.tmp
+    ${stderr} =    Get File    ${CURDIR}/tmp/HTTP-Response-Max-Bytes-Rejects-Oversized-Response-stderr.tmp
+    Should Contain    ${stderr}    exceeds the 256 byte response budget
+
+HTTP Response Max Bytes Allows Response Within Limit
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${SELECT_AWS_S3_OBJECTS}
+    ...    ${SELECT_AWS_S3_OBJECTS_EXPECTED}
+    ...    \-\-http.response.maxBytes\=1048576
+
+Provider Tuning Max Response Bytes Rejects Oversized Response
+    ${inputStr} =    Catenate
+    ...    SET "$.tuning_by_provider.aws" = '{"max_response_bytes":256}';
+    ...    select "Key", Size, StorageClass from aws.s3.objects where region = 'ap-southeast-1' and Bucket = 'stackql-trial-bucket-01' order by "Key" ASC;
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    Key,Size,StorageClass
+    ...    \-o\=csv
+    ...    stdout=${CURDIR}/tmp/Provider-Tuning-Max-Response-Bytes-Rejects-Oversized-Response.tmp
+    ...    stderr=${CURDIR}/tmp/Provider-Tuning-Max-Response-Bytes-Rejects-Oversized-Response-stderr.tmp
+    ${stderr} =    Get File    ${CURDIR}/tmp/Provider-Tuning-Max-Response-Bytes-Rejects-Oversized-Response-stderr.tmp
+    Should Contain    ${stderr}    exceeds the 256 byte response budget
+
 AWS S3 Bucket Locations Top Level Property Select Simple
     Should Horrid Query StackQL Inline Equal
     ...    ${STACKQL_EXE}
