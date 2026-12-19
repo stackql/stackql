@@ -2033,6 +2033,26 @@ Debug HTTP Request URL Redacts A Query Placed API Key
     Should Contain    ${result.stderr}    api_key\=[redacted]
     Should Not Contain    ${result.stdout}${result.stderr}    ${OKTA_SECRET_STR}
 
+Response Budget Error Redacts A Query Placed API Key
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    {"okta": {"type": "api_key", "location": "query", "name": "api_key", "credentialsenvvar": "OKTA_SECRET_KEY"}}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name from okta.application.apps where subdomain \= 'example-subdomain' order by name;
+    ...    name
+    ...    \-o\=csv
+    ...    \-\-http.response.maxBytes\=256
+    ...    stdout=${CURDIR}/tmp/Response-Budget-Error-Redacts-A-Query-Placed-API-Key.tmp
+    ...    stderr=${CURDIR}/tmp/Response-Budget-Error-Redacts-A-Query-Placed-API-Key-stderr.tmp
+    ${stderr} =    Get File    ${CURDIR}/tmp/Response-Budget-Error-Redacts-A-Query-Placed-API-Key-stderr.tmp
+    Should Contain    ${stderr}    exceeds the 256 byte response budget
+    Should Contain    ${stderr}    api_key\=[redacted]
+    Should Not Contain    ${stderr}    ${OKTA_SECRET_STR}
+
 Response Body Printed by Default on Error
     ${inputStr} =    Catenate
     ...    select BackupId, BackupState from aws.cloudhsm.backups where region = 'rubbish-region' order by BackupId;
