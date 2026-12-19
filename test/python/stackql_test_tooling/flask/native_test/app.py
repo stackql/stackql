@@ -366,6 +366,25 @@ def create_app() -> Flask:
     def linked_items_prev_only():
         return _linked_page("Link", rel="prev")
 
+    def _header_token_page(token):
+        # The same three pages, the next one named by a bare token in a response header.
+        page, names, next_name = _linked_pages.get(token, (0, [], None))
+        rows = [{"name": n, "wire_page": page, "wire_query": _raw_query()} for n in names]
+        return jsonify({"items": rows}), next_name
+
+    @app.get("/linked/items_header_cursor")
+    def linked_items_header_cursor():
+        resp, next_name = _header_token_page(request.headers.get("X-Pagination-Cursor", ""))
+        if next_name is not None:
+            resp.headers["X-Pagination-Cursor-Next"] = next_name
+        return resp
+
+    @app.get("/linked/items_header_page")
+    def linked_items_header_page():
+        resp, next_name = _header_token_page(request.args.get("page", ""))
+        resp.headers["X-Next-Page"] = next_name or ""  # empty on the last page, as GitLab sends it
+        return resp
+
     # ---- cursor pagination, requestToken.encoding (any-sdk #121) ------------
 
     _cursor_pages = {

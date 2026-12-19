@@ -149,6 +149,40 @@ Link Header Pagination Ignores Prev Only Link
     ...    timeout=120s
     ...    on_timeout=terminate
 
+Header Token Pagination Sent Back As Request Header Traverses All Pages
+    [Documentation]    The next cursor is a bare token in X-Pagination-Cursor-Next, sent back
+    ...                as the X-Pagination-Cursor request header. DB6 is only served on page 3.
+    [Timeout]    120 seconds
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name, wire_page from stackql_native_test.linked.items_header_cursor order by name;
+    ...    | DB6${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}3 |
+    ...    timeout=120s
+    ...    on_timeout=terminate
+
+Header Token Pagination Sent Back As Query Parameter Stops On Empty Header
+    [Documentation]    X-Next-Page carries the next page as a bare token, sent back as ?page=,
+    ...                and is empty on the last page (the GitLab shape). DB6 is only on page 3.
+    [Timeout]    120 seconds
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name, wire_page, wire_query from stackql_native_test.linked.items_header_page order by name;
+    ...    | DB6${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}3 | page\=DB5${SPACE}${SPACE}${SPACE}|
+    ...    timeout=120s
+    ...    on_timeout=terminate
+
 Cursor Request Token Encoding None Sends Cursor Verbatim
     [Documentation]    any-sdk #121: requestToken.encoding none appends the base64-padded
     ...                cursor as issued (page=page_AAAA==), so all three pages traverse.

@@ -127,6 +127,58 @@ components:
         delete: []
         insert: []
         update: []
+    items_header_cursor:
+      id: stackql_native_test.linked.items_header_cursor
+      name: items_header_cursor
+      title: Items (bare cursor in a response header, sent back as a request header)
+      config:
+        pagination:
+          requestToken:
+            key: X-Pagination-Cursor
+            location: header
+          responseToken:
+            key: X-Pagination-Cursor-Next
+            location: header
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1linked~1items_header_cursor/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_header_cursor/methods/select'
+        delete: []
+        insert: []
+        update: []
+    items_header_page:
+      id: stackql_native_test.linked.items_header_page
+      name: items_header_page
+      title: Items (bare page in a response header, sent back as a query parameter)
+      config:
+        pagination:
+          requestToken:
+            key: page
+            location: query
+          responseToken:
+            key: X-Next-Page
+            location: header
+      methods:
+        select:
+          operation:
+            $ref: '#/paths/~1linked~1items_header_page/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/items_header_page/methods/select'
+        delete: []
+        insert: []
+        update: []
 paths:
   /linked/items:
     get:
@@ -185,3 +237,29 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: List items, Link header carries only rel="prev"
+  /linked/items_header_cursor:
+    get:
+      operationId: linked/items_header_cursor/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/linked_items_response'
+      servers:
+        - url: http://localhost:1070
+      summary: List items, next cursor in X-Pagination-Cursor-Next
+  /linked/items_header_page:
+    get:
+      operationId: linked/items_header_page/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/linked_items_response'
+      servers:
+        - url: http://localhost:1070
+      summary: List items, next page in X-Next-Page, empty on the last page
