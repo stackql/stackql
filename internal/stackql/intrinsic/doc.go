@@ -223,15 +223,45 @@ func describeDocument(
 	if signature == nil {
 		return internaldto.NewErroneousExecutorOutput(fmt.Errorf("%s declares no response schema", address))
 	}
-	types := signature.ColumnTypes()
-	columns := make([]column, 0, len(signature.Columns()))
-	for _, name := range signature.Columns() {
-		columns = append(columns, column{name: name, dataType: types[name].Type})
-	}
+	columns := signatureColumns(signature)
 	if method != "" {
 		return describeDocumentMethod(ctx, signature, extended)
 	}
 	return describeDocumentColumns(ctx, columns, extended)
+}
+
+// signatureColumns presents the signature's response columns alongside the
+// descriptions declared by its row schema, aligned in declaration order.
+func signatureColumns(signature omnisdk.MethodSignature) []column {
+	types := signature.ColumnTypes()
+	descriptions := rowDescriptions(signature)
+	names := signature.Columns()
+	columns := make([]column, 0, len(names))
+	for index, name := range names {
+		var description string
+		if index < len(descriptions) {
+			description = descriptions[index]
+		}
+		columns = append(columns, column{name: name, dataType: types[name].Type, description: description})
+	}
+	return columns
+}
+
+func rowDescriptions(signature omnisdk.MethodSignature) []string {
+	rich, ok := signature.(omnisdk.SchemaMethodSignature)
+	if !ok {
+		return nil
+	}
+	row, available := rich.RowSchema()
+	if !available {
+		return nil
+	}
+	properties := row.Properties()
+	out := make([]string, len(properties))
+	for index, field := range properties {
+		out[index] = field.Description()
+	}
+	return out
 }
 
 // docSQLVerb is the verb a document maps a method to, upper-cased as SHOW

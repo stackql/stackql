@@ -24,6 +24,9 @@ Scalar Array Rows Select As One Column
 Describe Extended Scalar Array Has One Column
     Describe Extended Scalar Array Lists One Column
 
+Describe Extended Resource Carries Column Descriptions
+    Describe Extended Resource Lists Column Descriptions
+
 MCP Describe Method Applies Schema Controls
     Mcp Method Schema Controls Reach Backend
 
