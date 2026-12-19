@@ -339,11 +339,13 @@ func (ow *OTelWriter) Write(res sqldata.ISQLResultStream) error {
 	for {
 		r, err := res.Read()
 		if err != nil && !errors.Is(err, io.EOF) {
+			_ = ow.close()
 			return err
 		}
 		if r != nil {
 			for _, row := range r.ToArr() {
 				if rowErr := ow.writeRow(row, rows); rowErr != nil {
+					_ = ow.close()
 					return rowErr
 				}
 				rows++
@@ -351,6 +353,7 @@ func (ow *OTelWriter) Write(res sqldata.ISQLResultStream) error {
 		}
 		if err != nil {
 			if completionErr := ow.writeCompletion(rows); completionErr != nil {
+				_ = ow.close()
 				return completionErr
 			}
 			return ow.close()
