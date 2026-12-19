@@ -1897,6 +1897,11 @@ Debug HTTP Plus Transparent Placeholder URL and Defaulted Request Body Returns E
     ${stderrStr} =    Catenate    SEPARATOR=\n
     ...    http request url: 'https://${hostName}:1091/', method: 'POST'
     ...    http request body = '{"Filters":{}}'
+    ...    http request header: 'Accept: application/json'
+    ...    http request header: 'Authorization: [redacted]'
+    ...    http request header: 'Content-Type: application/x-amz-json-1.1'
+    ...    http request header: 'X-Amz-Date: <date>'
+    ...    http request header: 'X-Amz-Target: BaldrApiService.DescribeBackups'
     ...    http${SPACE}response${SPACE}status${SPACE}code:${SPACE}200,${SPACE}response${SPACE}body:${SPACE}{
     ...    ${SPACE}${SPACE}"Backups": [
     ...    ${SPACE}${SPACE}${SPACE}${SPACE}{
@@ -1989,6 +1994,44 @@ Debug HTTP Plus Transparent Placeholder URL and Defaulted Request Body Returns E
     ...    stdout=${CURDIR}/tmp/Debug-HTTP-Plus-Transparent-Placeholder-URL-and-Defaulted-Request-Body-Returns-Expected-Result.tmp
     ...    stderr=${CURDIR}/tmp/Debug-HTTP-Plus-Transparent-Placeholder-URL-and-Defaulted-Request-Body-Returns-Expected-Result-stderr.tmp
     ...    stackql_debug_http=True
+    ...    mask_amz_dates=True
+
+Debug HTTP Request Headers Redact The Credential Headers
+    Set Environment Variable    DD_API_KEY    myusername
+    Set Environment Variable    DD_APPLICATION_KEY    mypassword
+    ${result} =    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select id from stackql_auth_testing.collectors.collectors order by id desc;
+    ...    stackql_debug_http=True
+    ...    stdout=${CURDIR}/tmp/Debug-HTTP-Request-Headers-Redact-The-Credential-Headers.tmp
+    ...    stderr=${CURDIR}/tmp/Debug-HTTP-Request-Headers-Redact-The-Credential-Headers-stderr.tmp
+    Should Contain    ${result.stderr}    http request header: 'Accept: application/json'
+    Should Contain    ${result.stderr}    http request header: 'Dd-Api-Key: [redacted]'
+    Should Contain    ${result.stderr}    http request header: 'Dd-Application-Key: [redacted]'
+    Should Not Contain    ${result.stdout}${result.stderr}    myusername
+    Should Not Contain    ${result.stdout}${result.stderr}    mypassword
+
+Debug HTTP Request URL Redacts A Query Placed API Key
+    ${result} =    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    {"okta": {"type": "api_key", "location": "query", "name": "api_key", "credentialsenvvar": "OKTA_SECRET_KEY"}}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select name from okta.application.apps where subdomain \= 'example-subdomain' order by name;
+    ...    stackql_debug_http=True
+    ...    stdout=${CURDIR}/tmp/Debug-HTTP-Request-URL-Redacts-A-Query-Placed-API-Key.tmp
+    ...    stderr=${CURDIR}/tmp/Debug-HTTP-Request-URL-Redacts-A-Query-Placed-API-Key-stderr.tmp
+    Should Contain    ${result.stderr}    api_key\=[redacted]
+    Should Not Contain    ${result.stdout}${result.stderr}    ${OKTA_SECRET_STR}
 
 Response Body Printed by Default on Error
     ${inputStr} =    Catenate

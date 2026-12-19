@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -28,6 +31,16 @@ func (d *httpDiagnostics) HTTPRequest(method, url string, body []byte) {
 	if len(body) > 0 {
 		//nolint:errcheck // Debug output does not alter request execution.
 		fmt.Fprintf(d.writer, "http request body = '%s'\n", body)
+	}
+}
+func (d *httpDiagnostics) HTTPRequestHeader(header http.Header) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, name := range slices.Sorted(maps.Keys(header)) {
+		for _, value := range header[name] {
+			//nolint:errcheck // Debug output does not alter request execution.
+			fmt.Fprintf(d.writer, "http request header: '%s: %s'\n", name, value)
+		}
 	}
 }
 func (d *httpDiagnostics) HTTPResponse(status int, body []byte) {

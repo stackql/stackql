@@ -145,6 +145,11 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
     return re.sub(r'\b[A-Z2-7]{26}\b', '<txn>', text)
 
   @staticmethod
+  def _mask_amz_dates(text: str) -> str:
+    # SigV4 request dates change per run; tests compare them as <date>.
+    return re.sub(r'X-Amz-Date: \d{8}T\d{6}Z', 'X-Amz-Date: <date>', text)
+
+  @staticmethod
   def _pop_flag(cfg: dict, name: str) -> bool:
     return str(cfg.pop(name, False)).lower() == 'true'
 
@@ -155,6 +160,8 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
     }
     if self._pop_flag(cfg, 'mask_transaction_ids'):
       result = SimpleNamespace(stdout=result.stdout, stderr=self._mask_transaction_ids(result.stderr))
+    if self._pop_flag(cfg, 'mask_amz_dates'):
+      result = SimpleNamespace(stdout=result.stdout, stderr=self._mask_amz_dates(result.stderr))
     stdout_ok = self.should_be_equal(result.stdout, expected_output, **pass_through)
     if cfg.pop('unordered_http_diagnostics', False):
       records = lambda text: sorted(part.strip() for part in re.split(r'(?m)(?=^http response status code:)', text) if part.strip())
@@ -1319,6 +1326,7 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
     comparison = {
       'unordered_http_diagnostics': cfg.pop('unordered_http_diagnostics', False),
       'mask_transaction_ids': cfg.pop('mask_transaction_ids', False),
+      'mask_amz_dates': cfg.pop('mask_amz_dates', False),
     }
     repeat_count = int(cfg.pop('repeat_count', 1))
     for _ in range(repeat_count):
