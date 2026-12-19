@@ -569,9 +569,9 @@ paths:
                     items:
                       type: object
                       properties:
-                        UserName: {type: string}
-                        AccessKeyId: {type: string}
-                        Status: {type: string}
+                        UserName: {type: string, description: IAM user that owns the key}
+                        AccessKeyId: {type: string, description: Access key identifier}
+                        Status: {type: string, description: Key status}
   /casing/access_key_last_used:
     get:
       parameters:
