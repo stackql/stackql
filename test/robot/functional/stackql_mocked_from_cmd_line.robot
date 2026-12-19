@@ -5435,6 +5435,68 @@ List And Details Dataflow View Works As Exemplified By AWS EC2 VPC Cloud Control
     ...    stdout=${CURDIR}/tmp/List-And-Details-Dataflow-View-Works-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control.tmp
     ...    stderr=${CURDIR}/tmp/List-And-Details-Dataflow-View-Works-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control-stderr.tmp
 
+IN Subquery Feeds A Required Parameter As Exemplified By AWS EC2 VPC Cloud Control
+    ${inputStr} =    Catenate
+    ...    select Identifier from aws.cloud_control.resource
+    ...    where region = 'ap-southeast-1' and data__TypeName = 'AWS::EC2::VPC'
+    ...    and data__Identifier in (select Identifier from aws.cloud_control.resources where data__TypeName = 'AWS::EC2::VPC' and region = 'ap-southeast-1')
+    ...    order by Identifier desc;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |------------|
+    ...    |${SPACE}Identifier${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0005${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0004${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0003${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0002${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0001${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${EMPTY}
+    ...    stdout=${CURDIR}/tmp/IN-Subquery-Feeds-A-Required-Parameter-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control.tmp
+    ...    stderr=${CURDIR}/tmp/IN-Subquery-Feeds-A-Required-Parameter-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control-stderr.tmp
+
+OR Of Equality Branches Sends Each Branch As Exemplified By AWS EC2 VPC Cloud Control
+    ${inputStr} =    Catenate
+    ...    select Identifier from aws.cloud_control.resource
+    ...    where (region = 'ap-southeast-1' and data__TypeName = 'AWS::EC2::VPC' and data__Identifier = 'vpc-0001')
+    ...    or (region = 'ap-southeast-1' and data__TypeName = 'AWS::EC2::VPC' and data__Identifier = 'vpc-0003')
+    ...    order by Identifier desc;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |------------|
+    ...    |${SPACE}Identifier${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0003${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    ...    |${SPACE}vpc-0001${SPACE}${SPACE}${SPACE}|
+    ...    |------------|
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${EMPTY}
+    ...    stdout=${CURDIR}/tmp/OR-Of-Equality-Branches-Sends-Each-Branch-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control.tmp
+    ...    stderr=${CURDIR}/tmp/OR-Of-Equality-Branches-Sends-Each-Branch-As-Exemplified-By-AWS-EC2-VPC-Cloud-Control-stderr.tmp
+
 Union of List And Details Dataflow View Works As Exemplified By AWS KMS Key Cloud Control
     ${sqliteInputStr} =    Catenate
     ...    select 
