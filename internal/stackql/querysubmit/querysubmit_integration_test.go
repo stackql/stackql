@@ -65,11 +65,19 @@ func TestSimpleSelectGoogleComputeInstanceQuerySubmit(t *testing.T) {
 		t.Fatalf("response is unexpectedly nil")
 	}
 
-	r, err := response.GetSQLResult().Read()
+	// On a slow machine the rows and the end of the stream arrive in separate reads.
+	rowCount := 0
+	for err == nil {
+		r, readErr := response.GetSQLResult().Read()
+		if r != nil {
+			rowCount += len(r.GetRows())
+		}
+		err = readErr
+	}
 
 	assert.Assert(t, errors.Is(err, io.EOF))
 
-	assert.Assert(t, len(r.GetRows()) == 2)
+	assert.Assert(t, rowCount == 2)
 
 	t.Logf("simple select driver integration test passed")
 }
