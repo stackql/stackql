@@ -59,6 +59,7 @@ func resolveDerivedRelations(
 	}
 	clone := *original
 	clone.From = cloneRelationTables(original.From)
+	lowerInSubqueries(&clone)
 	relations := map[string]omnisdk.Relation{}
 	if len(inherited) > 0 {
 		for handle, relation := range inherited[0] {
@@ -295,6 +296,122 @@ func (r *materializedRelationRows) Next() bool {
 func (r *materializedRelationRows) Row() omnisdk.Row { return r.current }
 func (r *materializedRelationRows) Err() error       { return r.errorState }
 func (r *materializedRelationRows) Close() error     { r.closed = true; r.rows = nil; return nil }
+
+// lowerInSubqueries joins each WHERE conjunct `x IN (SELECT e ...)` on the subquery's distinct
+// values, so x can feed a request parameter once per value. IN under OR or NOT, and a subquery
+// with a LIMIT, mean something a join does not, so they are left as written.
+func lowerInSubqueries(node *sqlparser.Select) {
+	if node.Where == nil || backendOnlySelect(node) {
+		return
+	}
+	var lowered sqlparser.TableExprs
+	var rewrite func(sqlparser.Expr) sqlparser.Expr
+	rewrite = func(expr sqlparser.Expr) sqlparser.Expr {
+		if and, ok := expr.(*sqlparser.AndExpr); ok {
+			return &sqlparser.AndExpr{Left: rewrite(and.Left), Right: rewrite(and.Right)}
+		}
+		compare, ok := expr.(*sqlparser.ComparisonExpr)
+		if !ok || compare.Operator != sqlparser.InStr {
+			return expr
+		}
+		values := distinctValues(compare.Right)
+		if values == nil {
+			return expr
+		}
+		alias := sqlparser.NewTableIdent(fmt.Sprintf("in_values_%d", len(lowered)+1))
+		lowered = append(lowered, &sqlparser.AliasedTableExpr{Expr: &sqlparser.Subquery{Select: values}, As: alias})
+		return &sqlparser.ComparisonExpr{Operator: sqlparser.EqualStr, Left: compare.Left,
+			Right: &sqlparser.ColName{Qualifier: sqlparser.TableName{Name: alias}, Name: sqlparser.NewColIdent("in_value")}}
+	}
+	where := rewrite(node.Where.Expr)
+	if len(lowered) == 0 {
+		return
+	}
+	selected, ok := qualifiedStars(node)
+	if !ok {
+		return
+	}
+	node.SelectExprs = selected
+	node.From = append(node.From, lowered...)
+	node.Where = &sqlparser.Where{Type: sqlparser.WhereStr, Expr: where}
+}
+
+// distinctValues is an IN subquery as `SELECT DISTINCT e AS in_value ...`, or nil where it is not
+// a single-column SELECT without a LIMIT.
+func distinctValues(expr sqlparser.Expr) *sqlparser.Select {
+	sub, ok := expr.(*sqlparser.Subquery)
+	if !ok {
+		return nil
+	}
+	selected, ok := sub.Select.(*sqlparser.Select)
+	if !ok || selected.Limit != nil || len(selected.SelectExprs) != 1 {
+		return nil
+	}
+	column, ok := selected.SelectExprs[0].(*sqlparser.AliasedExpr)
+	if !ok {
+		return nil
+	}
+	values := *selected
+	values.Distinct = true
+	values.SelectExprs = sqlparser.SelectExprs{
+		&sqlparser.AliasedExpr{Expr: column.Expr, As: sqlparser.NewColIdent("in_value")},
+	}
+	return &values
+}
+
+// qualifiedStars spells an unqualified * as one star per FROM relation, so the relations IN adds
+// stay out of the output; false where a relation has no name to qualify it by.
+func qualifiedStars(node *sqlparser.Select) (sqlparser.SelectExprs, bool) {
+	selected := make(sqlparser.SelectExprs, 0, len(node.SelectExprs))
+	for _, expr := range node.SelectExprs {
+		star, isStar := expr.(*sqlparser.StarExpr)
+		if !isStar || !star.TableName.IsEmpty() {
+			selected = append(selected, expr)
+			continue
+		}
+		names, named := relationNames(node.From)
+		if !named {
+			return nil, false
+		}
+		for _, name := range names {
+			selected = append(selected, &sqlparser.StarExpr{TableName: sqlparser.TableName{Name: name}})
+		}
+	}
+	return selected, true
+}
+
+// relationNames are the names a FROM clause's relations are referred to by.
+func relationNames(from sqlparser.TableExprs) ([]sqlparser.TableIdent, bool) {
+	var names []sqlparser.TableIdent
+	for _, expr := range from {
+		switch table := expr.(type) {
+		case *sqlparser.AliasedTableExpr:
+			name := table.As
+			if tableName, isName := table.Expr.(sqlparser.TableName); isName && name.IsEmpty() {
+				name = tableName.Name
+			}
+			if name.IsEmpty() {
+				return nil, false
+			}
+			names = append(names, name)
+		case *sqlparser.JoinTableExpr:
+			children, named := relationNames(sqlparser.TableExprs{table.LeftExpr, table.RightExpr})
+			if !named {
+				return nil, false
+			}
+			names = append(names, children...)
+		case *sqlparser.ParenTableExpr:
+			children, named := relationNames(table.Exprs)
+			if !named {
+				return nil, false
+			}
+			names = append(names, children...)
+		default:
+			return nil, false
+		}
+	}
+	return names, true
+}
 
 func cloneRelationTables(tables sqlparser.TableExprs) sqlparser.TableExprs {
 	result := make(sqlparser.TableExprs, len(tables))
