@@ -2342,10 +2342,7 @@ jobs:
            
       
       
-    # Google's Docker Hub cache first, Docker Hub second, to stay clear of the Docker Hub pull limit.
-    # Named in full because a daemon `registry-mirrors` entry can be sent the Docker Hub login.
-    # A base image missing from this list still works: the tests pull it from Docker Hub.
-    - name: Pull test images
+    - name: Pull by digest
       if: env.BUILD_IMAGE_REQUIRED == 'true'
       env:
         DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -2355,18 +2352,20 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin \
             || echo "Docker Hub login failed; attempting pull anyway."
         fi
-        pull_as() {
-          for source in "mirror.gcr.io/$1" "docker.io/$1"; do
-            if docker pull --platform ${{ matrix.platform }} "${source}"; then
-              docker tag "${source}" "$2"
-              return
-            fi
-          done
-          return 1
-        }
-        pull_as "${{ env.STACKQL_IMAGE_NAME }}@sha256:${{ env.THIS_STACKQL_DIGEST }}" "${{ env.STACKQL_IMAGE_NAME }}:latest"
+        docker pull --platform ${{ matrix.platform }} ${{ env.STACKQL_IMAGE_NAME }}@sha256:${{ env.THIS_STACKQL_DIGEST }}
+        docker tag ${{ env.STACKQL_IMAGE_NAME }}@sha256:${{ env.THIS_STACKQL_DIGEST }} ${{ env.STACKQL_IMAGE_NAME }}:latest
+
+    # Google's Docker Hub cache first, Docker Hub second, to stay clear of the Docker Hub pull limit.
+    # Named in full because a daemon `registry-mirrors` entry can be sent the Docker Hub login.
+    - name: Pull robot base images
+      if: env.BUILD_IMAGE_REQUIRED == 'true'
+      run: |
         for image in python:3.12-bookworm python:3.13-slim-trixie postgres:14.5-bullseye; do
-          pull_as "library/${image}" "${image}"
+          if docker pull --platform ${{ matrix.platform }} "mirror.gcr.io/library/${image}"; then
+            docker tag "mirror.gcr.io/library/${image}" "${image}"
+          else
+            docker pull --platform ${{ matrix.platform }} "${image}"
+          fi
         done
 
     - name: Debug info
