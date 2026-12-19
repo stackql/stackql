@@ -251,6 +251,21 @@ AWS S3 Objects Select Simple
     ...    ${SELECT_AWS_S3_OBJECTS_EXPECTED}
     ...    ${CURDIR}/tmp/AWS-S3-Objects-Select-Simple.tmp
 
+AWS S3 Objects Select Survives Dropped Connection
+    ${inputStr} =    Catenate
+    ...    select "Key", Size, StorageClass from aws.s3.objects where region = 'eu-central-1' and Bucket = 'stackql-trial-bucket-01' order by "Key" ASC;
+    Should Horrid Query StackQL Inline Equal
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${SELECT_AWS_S3_OBJECTS_EXPECTED}
+    ...    ${CURDIR}/tmp/AWS-S3-Objects-Select-Survives-Dropped-Connection.tmp
+
 Google Cloud Asset IAM Policies Select With Slash In Path Param
     ${inputStr} =    Catenate
     ...              select fullResourceName from google.cloudasset.effective_iam_policies where scope = 'projects/mine';
