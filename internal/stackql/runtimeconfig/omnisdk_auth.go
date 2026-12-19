@@ -35,6 +35,7 @@ func OmniAuth(authCtx *AuthCtx) *omnisdk.Auth {
 		Type:           authCtx.Type,
 		ValuePrefix:    authCtx.ValuePrefix,
 		Name:           authCtx.Name,
+		Location:       authCtx.Location,
 		Scopes:         authCtx.Scopes,
 		TokenURL:       authCtx.GetTokenURL(),
 		Username:       authCtx.Username,
