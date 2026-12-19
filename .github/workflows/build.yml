@@ -1991,8 +1991,14 @@ jobs:
     - name: Set up QEMU
       uses: docker/setup-qemu-action@v4.4.0
       
+    # Base images come from Google's Docker Hub cache, outside the Docker Hub pull limit.
+    # BuildKit falls back to Docker Hub when the cache has no answer.
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4.4.1
+      with:
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]
     
     - name: Git Ref Parse
       id: git_ref_parse
@@ -2077,31 +2083,6 @@ jobs:
           echo "GID=${GID}"
         } >> "${GITHUB_ENV}"
 
-
-    - name: Pull Docker base images for cache purposes
-      if: env.BUILD_IMAGE_REQUIRED == 'true'
-      env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      run: |
-        if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin \
-            || echo "Docker Hub login failed; attempting pull anyway."
-        fi
-        docker pull --platform ${{ matrix.platform }} golang:1.27.3-bookworm || echo 'could not pull image for cache purposes'
-        docker pull --platform ${{ matrix.platform }} ubuntu:22.04 || echo 'could not pull image for cache purposes'
-
-    - name: Pull Docker image for cache purposes
-      if: env.BUILD_IMAGE_REQUIRED == 'true'
-      env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      run: |
-        if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin \
-            || echo "Docker Hub login failed; attempting pull anyway."
-        fi
-        docker pull --platform ${{ matrix.platform }} stackql/stackql:latest || echo 'could not pull image for cache purposes'
 
     - name: Build image precursors
       if: env.BUILD_IMAGE_REQUIRED == 'true'
@@ -2373,6 +2354,19 @@ jobs:
         fi
         docker pull --platform ${{ matrix.platform }} ${{ env.STACKQL_IMAGE_NAME }}@sha256:${{ env.THIS_STACKQL_DIGEST }}
         docker tag ${{ env.STACKQL_IMAGE_NAME }}@sha256:${{ env.THIS_STACKQL_DIGEST }} ${{ env.STACKQL_IMAGE_NAME }}:latest
+
+    # Google's Docker Hub cache first, Docker Hub second, to stay clear of the Docker Hub pull limit.
+    # Named in full because a daemon `registry-mirrors` entry can be sent the Docker Hub login.
+    - name: Pull robot base images
+      if: env.BUILD_IMAGE_REQUIRED == 'true'
+      run: |
+        for image in python:3.12-bookworm python:3.13-slim-trixie postgres:14.5-bullseye; do
+          if docker pull --platform ${{ matrix.platform }} "mirror.gcr.io/library/${image}"; then
+            docker tag "mirror.gcr.io/library/${image}" "${image}"
+          else
+            docker pull --platform ${{ matrix.platform }} "${image}"
+          fi
+        done
 
     - name: Debug info
       if: env.BUILD_IMAGE_REQUIRED == 'true'
