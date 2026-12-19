@@ -89,6 +89,8 @@ SET "$.params_by_provider.google" = '{"maxResults":"200"}';
 
 Page limits resolve from alias `tuning.page_limit`, then canonical provider tuning, then
 `--http.response.pageLimit`. Zero inherits and a negative value removes the cap.
+Response size caps resolve the same way, from `tuning.max_response_bytes` to `--http.response.maxBytes`.
+They apply to each provider response body after decompression; an oversized response fails the read.
 For reads that declare a `maxResults` query parameter, precedence is explicit SQL, alias
 `params.maxResults`, canonical provider parameters, then `--http.response.maxResults`.
 Use `UNSET` on either canonical configuration path to restore its inherited defaults.

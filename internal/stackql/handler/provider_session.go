@@ -67,18 +67,22 @@ func (hc *standardHandlerContext) providerSessionState() *providerSessionState {
 	hc.sessionCtxMutex.Lock()
 	defer hc.sessionCtxMutex.Unlock()
 	if hc.providerSession == nil {
-		hc.providerSession = newProviderSessionState(hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit)
+		hc.providerSession = newProviderSessionState(
+			hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit, hc.runtimeContext.HTTPMaxResponseBytes,
+		)
 	}
 	return hc.providerSession
 }
 
-func newProviderSessionState(seconds int, pageLimit int) *providerSessionState {
+func newProviderSessionState(seconds int, pageLimit int, maxResponseBytes int) *providerSessionState {
 	timeout := time.Duration(seconds) * time.Second
 	if seconds == 0 {
 		timeout = -1
 	}
 	return &providerSessionState{
-		base:  omnisdk.Args{Tuning: omnisdk.Tuning{RequestTimeout: timeout, PageLimit: pageLimit}},
+		base: omnisdk.Args{Tuning: omnisdk.Tuning{
+			RequestTimeout: timeout, PageLimit: pageLimit, MaxResponseBytes: int64(maxResponseBytes),
+		}},
 		store: newSessionSecretStore(),
 	}
 }
@@ -378,6 +382,7 @@ func (source *standardHandlerContext) NewClientContext() HandlerContext {
 	state.mu.Lock()
 	target.providerSession = newProviderSessionState(
 		source.runtimeContext.APIRequestTimeout, source.runtimeContext.HTTPPageLimit,
+		source.runtimeContext.HTTPMaxResponseBytes,
 	)
 	target.providerSession.variables = maps.Clone(state.variables)
 	target.providerSession.base.TuningByProvider = maps.Clone(state.base.TuningByProvider)

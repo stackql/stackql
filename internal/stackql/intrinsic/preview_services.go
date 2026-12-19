@@ -214,8 +214,9 @@ func previewArgs(ctx queryContext, cloud string, params map[string]string) (omni
 	args.HTTPReadErrors = policy
 	args.StrictResponseSelection = true
 	args.Tuning = omnisdk.Tuning{
-		RequestTimeout: apiRequestTimeout(ctx),
-		PageLimit:      ctx.GetRuntimeContext().HTTPPageLimit,
+		RequestTimeout:   apiRequestTimeout(ctx),
+		PageLimit:        ctx.GetRuntimeContext().HTTPPageLimit,
+		MaxResponseBytes: int64(ctx.GetRuntimeContext().HTTPMaxResponseBytes),
 	}
 	if err = configureCaller(ctx, &args); err != nil {
 		return omnisdk.Args{}, err

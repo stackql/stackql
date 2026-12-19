@@ -652,7 +652,9 @@ func (hc *standardHandlerContext) Clone() HandlerContext {
 	hc.sessionCtxMutex.Lock()
 	defer hc.sessionCtxMutex.Unlock()
 	if hc.providerSession == nil {
-		hc.providerSession = newProviderSessionState(hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit)
+		hc.providerSession = newProviderSessionState(
+			hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit, hc.runtimeContext.HTTPMaxResponseBytes,
+		)
 	}
 	rv := standardHandlerContext{
 		providerSession:  hc.providerSession,
