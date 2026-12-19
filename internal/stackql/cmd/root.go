@@ -226,6 +226,7 @@ func init() {
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.HTTPPageLimit, dto.HTTPPAgeLimitKey, 20, "Max pages of results that will be returned per resource, any number <=0 results in no limitation") //nolint:mnd // TODO: investigate
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.HTTPProxyPort, dto.HTTPProxyPortKey, -1, "http proxy port, any number <=0 will result in the default port for a given scheme (eg: http -> 80)")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.ExecutionConcurrencyLimit, dto.ExecutionConcurrencyLimitKey, 1, "concurrency limit for query execution")
+	rootCmd.PersistentFlags().IntVar(&runtimeCtx.RecursiveMaxRequests, dto.RecursiveMaxRequestsKey, 0, "Max provider requests one recursive CTE may send, retries and pages included; any number <=0 results in the built-in limit of 10000")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.UnionConcurrencyLimit, dto.UnionConcurrencyLimitKey, dto.DefaultUnionConcurrencyLimit, "process-wide concurrency limit for UNION branches")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.IndirectDepthMax, dto.IndirectDepthMaxKey, 5, "DEPRECATED: max depth for indirect queries: views and subqueries") //nolint:mnd // TODO: investigate
 	_ = rootCmd.PersistentFlags().Int(dto.DataflowDependencyMaxKey, 50, "DEPRECATED: max dataflow dependency depth for a given query")

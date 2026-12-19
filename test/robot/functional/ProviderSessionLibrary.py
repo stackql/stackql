@@ -42,11 +42,11 @@ class ProviderSessionLibrary:
                 if urlparse(self.path).path == "/recursive-tree":
                     parent = parse_qs(urlparse(self.path).query)["parent"][0]
                     owner.recursive_calls.append(parent)
-                    if parent.startswith("profile-"):
-                        _, pages, index = parent.split("-")
+                    if parent.startswith(("profile-", "chain-")):
+                        prefix, pages, index = parent.split("-")
                         rows = [] if index == pages else [{
-                            "id": f"profile-{pages}-{int(index) + 1}",
-                            "payload": "x" * (512 << 10),
+                            "id": f"{prefix}-{pages}-{int(index) + 1}",
+                            **({"payload": "x" * (512 << 10)} if prefix == "profile" else {}),
                         }]
                         self.iac_response(rows)
                         return
@@ -856,6 +856,19 @@ esac
         result = json.loads(self.run_sql(sql, [], auth).stdout)
         assert sorted(row["id"] for row in result) == ["a", "b", "c", "root"], result
         assert sorted(self.recursive_calls) == ["a", "b", "c", "root"], self.recursive_calls
+
+    def recursive_provider_walks_chain(self, sql, *extra_flags):
+        self.recursive_calls.clear()
+        result = json.loads(self.run_sql(sql, [], self.install_recursive_provider() + list(extra_flags)).stdout)
+        assert sorted(row["id"] for row in result) == [f"chain-8-{i}" for i in range(1, 9)], result
+        assert self.recursive_calls == [f"chain-8-{i}" for i in range(9)], self.recursive_calls
+
+    def recursive_provider_stops_at_request_limit(self, sql, limit):
+        self.recursive_calls.clear()
+        flags = self.install_recursive_provider() + ["--execution.recursive.maxRequests", str(limit)]
+        result = subprocess.run(self.prefix + ["exec", sql] + self.flags + flags, text=True, capture_output=True, timeout=30, env=self.env)
+        assert f"recursive request limit {limit} exceeded" in result.stderr, (result.stdout, result.stderr)
+        assert self.recursive_calls == [f"chain-8-{i}" for i in range(int(limit))], self.recursive_calls
 
     def recursive_provider_rows_stream(self, sql):
         auth = self.install_recursive_provider()

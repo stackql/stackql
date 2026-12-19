@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
@@ -14,7 +15,17 @@ import (
 const (
 	recursiveMaxIterations = 1024
 	recursiveMaxRows       = 100_000
+	recursiveMaxRequests   = 10_000
+	recursiveMaxDuration   = time.Hour
 )
+
+// recursiveRequestLimit is the operator's request budget, or the built-in one.
+func recursiveRequestLimit(ctx queryContext) int {
+	if limit := ctx.GetRuntimeContext().RecursiveMaxRequests; limit > 0 {
+		return limit
+	}
+	return recursiveMaxRequests
+}
 
 type recursiveReadPlan derivedOpener
 
@@ -230,7 +241,10 @@ func compileRecursiveTerms(ctx queryContext, current string, depth int, inherite
 			return recursiveReadPlan(func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
 				return stepOpen(context.WithValue(runCtx, key, rows), nil)
 			}), nil
-		}, omnisdk.RecursiveOptions{MaxIterations: recursiveMaxIterations, MaxRows: recursiveMaxRows}, distinct)
+		}, omnisdk.RecursiveOptions{
+			MaxIterations: recursiveMaxIterations, MaxRows: recursiveMaxRows,
+			MaxRequests: recursiveRequestLimit(ctx), MaxDuration: recursiveMaxDuration,
+		}, distinct)
 	return plan, names, columns, err
 }
 
