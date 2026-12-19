@@ -69,12 +69,15 @@ func (hc *standardHandlerContext) providerSessionState() *providerSessionState {
 	if hc.providerSession == nil {
 		hc.providerSession = newProviderSessionState(
 			hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit, hc.runtimeContext.HTTPMaxResponseBytes,
+			dto.GetCredentialDestinations(hc.runtimeContext.HTTPCredentialDestinations),
 		)
 	}
 	return hc.providerSession
 }
 
-func newProviderSessionState(seconds int, pageLimit int, maxResponseBytes int) *providerSessionState {
+func newProviderSessionState(
+	seconds int, pageLimit int, maxResponseBytes int, destinations omnisdk.CredentialDestinationPolicy,
+) *providerSessionState {
 	timeout := time.Duration(seconds) * time.Second
 	if seconds == 0 {
 		timeout = -1
@@ -82,7 +85,7 @@ func newProviderSessionState(seconds int, pageLimit int, maxResponseBytes int) *
 	return &providerSessionState{
 		base: omnisdk.Args{Tuning: omnisdk.Tuning{
 			RequestTimeout: timeout, PageLimit: pageLimit, MaxResponseBytes: int64(maxResponseBytes),
-		}},
+		}, CredentialDestinations: destinations},
 		store: newSessionSecretStore(),
 	}
 }
@@ -383,6 +386,7 @@ func (source *standardHandlerContext) NewClientContext() HandlerContext {
 	target.providerSession = newProviderSessionState(
 		source.runtimeContext.APIRequestTimeout, source.runtimeContext.HTTPPageLimit,
 		source.runtimeContext.HTTPMaxResponseBytes,
+		dto.GetCredentialDestinations(source.runtimeContext.HTTPCredentialDestinations),
 	)
 	target.providerSession.variables = maps.Clone(state.variables)
 	target.providerSession.base.TuningByProvider = maps.Clone(state.base.TuningByProvider)

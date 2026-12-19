@@ -335,3 +335,12 @@ Workflow needs `permissions: id-token: write`, then per cloud:
 - GCP: use **Workload** Identity Federation (project-scoped), not Workforce. Impersonation via `token_format: access_token` needs **both** `roles/iam.workloadIdentityUser` and `roles/iam.serviceAccountTokenCreator` on the SA. GH secret = full provider resource name (`projects/.../providers/...`).
 - Azure: federated credentials for GHA disallow `repository_owner` matching → create one credential per org, or regex on `claims['sub']`.
 
+## Credential destinations
+
+`--http.credentialDestinations` limits where each provider's credentials may be sent. It maps a provider name, without the `stackql_unstable_` prefix, to the origins allowed for it; `*` covers every provider not listed, and a provider with neither is unrestricted. An origin is `scheme://host[:port]`, and a leading `*.` in the host matches any subdomain.
+
+```
+--http.credentialDestinations '{"aws": ["https://*.amazonaws.com"], "*": ["https://api.github.com"]}'
+```
+
+The check runs before credentials are attached or a request is signed, for every page and redirect, and for logins and token refreshes. A refused destination receives no request and the query fails. The flag is operator configuration: clients cannot change it through SQL, and an invalid value refuses every destination.

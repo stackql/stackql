@@ -654,6 +654,7 @@ func (hc *standardHandlerContext) Clone() HandlerContext {
 	if hc.providerSession == nil {
 		hc.providerSession = newProviderSessionState(
 			hc.runtimeContext.APIRequestTimeout, hc.runtimeContext.HTTPPageLimit, hc.runtimeContext.HTTPMaxResponseBytes,
+			dto.GetCredentialDestinations(hc.runtimeContext.HTTPCredentialDestinations),
 		)
 	}
 	rv := standardHandlerContext{

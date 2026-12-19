@@ -73,7 +73,7 @@ class EndpointSelectorLibrary(ProviderSessionLibrary):
         self.flags[self.flags.index("--preview") + 1] = json.dumps({"unstable": True})
         self.selector_auth = {"widgets": {"type": "client_credentials", "client_id": "dummy-client", "client_secret": "dummy-secret"}}
 
-    def execute_selector_sql(self, sql, cloud="", direct="", auth=None, expected=()):
+    def execute_selector_sql(self, sql, cloud="", direct="", auth=None, expected=(), extra=(), refused=False):
         client = {"STACKQL_SELECTOR_CLIENT_ID": "dummy-client", "STACKQL_SELECTOR_CLIENT_SECRET": "dummy-secret"}
         env = dict(self.env, STACKQL_SELECTOR_CLOUD=cloud, STACKQL_SELECTOR_DIRECT=direct, **client)
         prefix = list(self.prefix)
@@ -83,9 +83,12 @@ class EndpointSelectorLibrary(ProviderSessionLibrary):
                                          *[arg for name, value in client.items() for arg in ("-e", name + "=" + value)]]
         auth_flags = [] if auth is False else ["--auth", json.dumps(auth or self.selector_auth)]
         before = len(self.selector_calls)
-        result = subprocess.run(prefix + ["exec", sql] + self.flags + auth_flags,
+        result = subprocess.run(prefix + ["exec", sql] + self.flags + auth_flags + list(extra),
                                 text=True, capture_output=True, env=env, timeout=30)
-        assert result.returncode == 0 and all(line == "The operation was despatched successfully" for line in result.stderr.splitlines()), (result.stdout, result.stderr)
+        if refused:
+            assert "may not be sent to" in result.stderr and "dummy-secret" not in result.stderr, (result.stdout, result.stderr)
+        else:
+            assert result.returncode == 0 and all(line == "The operation was despatched successfully" for line in result.stderr.splitlines()), (result.stdout, result.stderr)
         assert self.selector_calls[before:] == list(expected), (self.selector_calls[before:], result.stdout, result.stderr)
         assert "dummy-secret" not in result.stdout, "credential leaked"
         return result
@@ -124,6 +127,19 @@ class EndpointSelectorLibrary(ProviderSessionLibrary):
     def mutation_uses_the_same_selector(self):
         self.execute_selector_sql("DELETE FROM widgets.things.widgets;", cloud="azure",
                                   expected=[("azure", "POST", "/token"), ("azure", "DELETE", "/widgets")])
+
+    def credential_destinations_allow_permitted_host(self):
+        policy = ["--http.credentialDestinations", json.dumps({"widgets": ["http://" + self.selector_hosts["aws"]]})]
+        self.execute_selector_sql("SELECT id FROM widgets.things.widgets;", extra=policy,
+                                  expected=[("aws", "POST", "/token"), ("aws", "GET", "/widgets")])
+        self.execute_selector_sql("EXEC widgets.things.widgets.fetch;", extra=policy,
+                                  expected=[("aws", "POST", "/token"), ("aws", "GET", "/widgets")])
+
+    def credential_destinations_refuse_other_hosts_before_request(self):
+        policy = ["--http.credentialDestinations", json.dumps({"*": ["http://" + self.selector_hosts["aws"]]})]
+        self.execute_selector_sql("SELECT id FROM widgets.things.widgets;", "azure", extra=policy, refused=True)
+        sql = "SELECT id FROM widgets.things.widgets WHERE account_host = '" + self.selector_hosts["azure"] + "';"
+        self.execute_selector_sql(sql, extra=policy, refused=True, expected=[("aws", "POST", "/token")])
 
     def unknown_selector_fails_before_requests(self):
         env = dict(self.env, STACKQL_SELECTOR_CLOUD="typo", STACKQL_SELECTOR_DIRECT="")

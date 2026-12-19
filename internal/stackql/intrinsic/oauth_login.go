@@ -24,8 +24,14 @@ const (
 	oauthCallbackHeaderTimeout = 5 * time.Second
 )
 
+// credentialDestinations applies the operator's policy to logins and refreshes made outside a query.
+func credentialDestinations(ctx queryContext, provider string) context.Context {
+	return omnisdk.WithCredentialDestinations(executionContext(ctx), authProviderName(provider),
+		dto.GetCredentialDestinations(ctx.GetRuntimeContext().HTTPCredentialDestinations))
+}
+
 // interactiveOAuthLogin hosts the callback while Omni handles PKCE and token exchange.
-func interactiveOAuthLogin(ctx queryContext, auth *dto.AuthCtx) error {
+func interactiveOAuthLogin(ctx queryContext, provider string, auth *dto.AuthCtx) error {
 	redirect := auth.RedirectURI
 	if redirect == "" {
 		redirect = os.Getenv(auth.RedirectURIEnvVar)
@@ -59,7 +65,7 @@ func interactiveOAuthLogin(ctx queryContext, auth *dto.AuthCtx) error {
 		return err
 	}
 
-	deadline, cancel := context.WithTimeout(executionContext(ctx), oauthLoginTimeout)
+	deadline, cancel := context.WithTimeout(credentialDestinations(ctx, provider), oauthLoginTimeout)
 	defer cancel()
 	callback := make(chan url.Values, 1)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,8 +110,8 @@ func authPromptWriter(ctx queryContext) io.Writer {
 	return os.Stderr
 }
 
-func interactiveDeviceLogin(ctx queryContext, auth *dto.AuthCtx) error {
-	deadline := executionContext(ctx)
+func interactiveDeviceLogin(ctx queryContext, provider string, auth *dto.AuthCtx) error {
+	deadline := credentialDestinations(ctx, provider)
 	config := sessionAuth(ctx, auth)
 	if strings.EqualFold(auth.Type, dto.AuthAWSIdentityCenter) {
 		login, prompt, err := config.BeginAWSDeviceLogin(deadline)
