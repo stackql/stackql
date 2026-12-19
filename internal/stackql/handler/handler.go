@@ -62,6 +62,7 @@ type HandlerContext interface { //nolint:revive // don't mind stuttering this on
 	GetASTFormatter() sqlparser.NodeFormatter
 	GetAuthContext(providerName string) (*dto.AuthCtx, error)
 	InvalidateAuthContexts(providerName string)
+	DocumentSelectsAuth(providerName string) bool
 	GetDBMSInternalRouter() dbmsinternal.Router
 	GetProvider(providerName string) (provider.IProvider, error)
 	DeleteProvider(providerName string) error
@@ -150,7 +151,7 @@ type standardHandlerContext struct {
 	providers           map[string]provider.IProvider
 	currentProvider     string
 	authContexts        dto.AuthContexts
-	docAuthProviders    map[string]struct{}
+	docAuthProviders    map[string]bool
 	sqlDataSources      map[string]sql_datasource.SQLDataSource
 	registry            registry.RegistryAPI
 	errorPresentation   string
@@ -287,8 +288,11 @@ func getProviderMap(providerName string, providerDesc registry.ProviderDescripti
 func getProviderMapExtended(
 	providerName string,
 	providerDesc registry.ProviderDescription,
+	authMethod string,
 ) map[string]interface{} {
-	return getProviderMap(providerName, providerDesc)
+	rv := getProviderMap(providerName, providerDesc)
+	rv["selected_auth"] = authMethod
+	return rv
 }
 
 func (hc *standardHandlerContext) GetSQLDataSource(name string) (sql_datasource.SQLDataSource, bool) {
@@ -317,7 +321,7 @@ func (hc *standardHandlerContext) GetSupportedProviders(extended bool) (map[stri
 			pn = "google"
 		}
 		if extended {
-			retVal[pn] = getProviderMapExtended(pn, pd)
+			retVal[pn] = getProviderMapExtended(pn, pd, hc.selectedAuth(pn))
 		} else {
 			retVal[pn] = getProviderMap(pn, pd)
 		}
@@ -390,7 +394,7 @@ func (hc *standardHandlerContext) GetProvider(providerName string) (provider.IPr
 			authDTO, exists := pr.GetAuth()
 			if exists {
 				auth := transformOpenapiStackqlAuthToLocal(authDTO)
-				hc.updateAuthContextIfNotExists(providerName, auth)
+				hc.updateAuthContextIfNotExists(providerName, auth, pr.HasAuthAlternatives())
 			}
 			return prov, nil
 		}
@@ -493,7 +497,9 @@ func (hc *standardHandlerContext) GetRollbackType() constants.RollbackType {
 	return hc.sessionContext.GetRollbackType()
 }
 
-func (hc *standardHandlerContext) updateAuthContextIfNotExists(providerName string, authCtx *dto.AuthCtx) {
+func (hc *standardHandlerContext) updateAuthContextIfNotExists(
+	providerName string, authCtx *dto.AuthCtx, alternatives bool,
+) {
 	hc.authMapMutex.Lock()
 	defer hc.authMapMutex.Unlock()
 	_, alreadyExists := hc.authContexts[providerName]
@@ -501,7 +507,31 @@ func (hc *standardHandlerContext) updateAuthContextIfNotExists(providerName stri
 		return
 	}
 	hc.authContexts[providerName] = authCtx
-	hc.docAuthProviders[providerName] = struct{}{}
+	hc.docAuthProviders[providerName] = alternatives
+}
+
+// DocumentSelectsAuth reports whether omnisdk, not a runtime credential, picks the provider's auth
+// from its document's alternatives.
+func (hc *standardHandlerContext) DocumentSelectsAuth(providerName string) bool {
+	hc.authMapMutex.Lock()
+	defer hc.authMapMutex.Unlock()
+	return hc.docAuthProviders[providerName]
+}
+
+// selectedAuth is the auth method a query uses: a runtime context's type, else the document's choice.
+func (hc *standardHandlerContext) selectedAuth(providerName string) string {
+	hc.authMapMutex.Lock()
+	authCtx, ok := hc.authContexts[providerName]
+	_, document := hc.docAuthProviders[providerName]
+	hc.authMapMutex.Unlock()
+	if ok && !document && authCtx != nil {
+		return authCtx.Type
+	}
+	method, err := intrinsic.DocumentAuth(hc, providerName)
+	if err != nil {
+		return ""
+	}
+	return method
 }
 
 // InvalidateAuthContexts drops auth contexts registered lazily from provider
@@ -744,7 +774,7 @@ func NewHandlerCtx(
 		runtimeContext:      runtimeCtx.Copy(),
 		providers:           providers,
 		authContexts:        inputBundle.GetAuthContexts(),
-		docAuthProviders:    map[string]struct{}{},
+		docAuthProviders:    map[string]bool{},
 		registry:            reg,
 		errorPresentation:   runtimeCtx.ErrorPresentation,
 		lRUCache:            lruCache,

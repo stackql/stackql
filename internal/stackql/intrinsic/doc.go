@@ -110,6 +110,19 @@ func docRoot(ctx queryContext, bundle string) (string, error) {
 	return filepath.Dir(matches[len(matches)-1]), nil
 }
 
+// DocumentAuth is the auth method a provider's document selects when no runtime credential is given.
+func DocumentAuth(ctx queryContext, bundle string) (string, error) {
+	dir, err := docRoot(ctx, bundle)
+	if err != nil {
+		return "", err
+	}
+	opts, err := documentOptions(ctx)
+	if err != nil {
+		return "", err
+	}
+	return omnisdk.DocAuth(dir, providerBundle(ctx, bundle), opts...)
+}
+
 // docResourceTables presents a service's resources as relations.
 func docResourceTables(ctx queryContext, bundle, service string) ([]table, error) {
 	dir, err := docRoot(ctx, bundle)

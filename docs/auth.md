@@ -113,6 +113,23 @@ A provider document can name the same `*_env_var` keys in `config.auth`, in whic
 
 The timestamp uses the API's clock, read without credentials once per `time_url` for the process. `time_url` defaults to `<request host>/1.0/auth/time`; in a provider document it may use the `config.auth` `variables`. Creating a consumer key is done with OVHcloud, outside stackql.
 
+## Auth Alternatives
+
+A provider document can list further methods under `config.auth.alternatives`. With no `--auth` for the provider, the declared method is used if its credentials are complete, else the first alternative whose credentials are complete. A method whose credentials are only partly set is an error that names the missing variables, never a reason to try the next one. With `selection: exclusive`, more than one complete method is an error.
+
+```yaml
+config:
+  auth:
+    type: basic
+    username_var: EXAMPLE_USERNAME
+    password_var: EXAMPLE_PASSWORD
+    alternatives:
+      - type: bearer
+        credentialsenvvar: EXAMPLE_TOKEN
+```
+
+An `--auth` context for the provider replaces the document's methods wholesale. `SHOW EXTENDED PROVIDERS` shows the method a query would use in `selected_auth`, and the MCP `reload_credentials` report shows it as `auth_type` with `sourced_from` `document`. Neither shows a credential value.
+
 ## k8s auth
 
 k8s supports an adaptable auth flow [client-go credential plugins](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#client-go-credential-plugins), which can be and is leveraged by k8s vendors.

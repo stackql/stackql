@@ -28,8 +28,9 @@ const (
 	credentialStatusUnresolved = "unresolved"
 	credentialStatusNotChecked = "not_checked"
 
-	credentialSourceInline = "inline"
-	credentialSourceNone   = "none"
+	credentialSourceInline   = "inline"
+	credentialSourceNone     = "none"
+	credentialSourceDocument = "document"
 )
 
 // credentialSource describes where a provider's credentials come from,
@@ -146,8 +147,31 @@ func (b *stackqlMCPService) providerCredentialRow(providerName, priorFingerprint
 			Detail:      err.Error(),
 		}
 	}
-	rv := providerCredentialStatus(providerName, ac)
+	var rv mcp_dto.ProviderCredentialStatusDTO
+	if b.handlerCtx.DocumentSelectsAuth(providerName) {
+		rv = b.documentCredentialStatus(providerName)
+	} else {
+		rv = providerCredentialStatus(providerName, ac)
+	}
 	rv.Changed = credentialFingerprint(ac) != priorFingerprint
+	return rv
+}
+
+// documentCredentialStatus reports the method omnisdk selects from the document's alternatives.
+func (b *stackqlMCPService) documentCredentialStatus(providerName string) mcp_dto.ProviderCredentialStatusDTO {
+	rv := mcp_dto.ProviderCredentialStatusDTO{
+		Provider:    providerName,
+		SourcedFrom: credentialSourceDocument,
+		Status:      credentialStatusNotChecked,
+	}
+	method, err := intrinsic.DocumentAuth(b.handlerCtx, providerName)
+	switch {
+	case err != nil:
+		rv.Status, rv.Detail = credentialStatusUnresolved, err.Error()
+	case isCredentialCheckSupported(method):
+		rv.Status = credentialStatusOK
+	}
+	rv.AuthType = method
 	return rv
 }
 

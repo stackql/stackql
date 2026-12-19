@@ -1,0 +1,54 @@
+openapi: 3.0.1
+servers:
+  - url: http://localhost:1070
+info:
+  version: v0.1.0
+  title: Auth alternatives testing
+  description: |-
+    Exercises config.auth.alternatives. The flask mock answers 401 unless the
+    request carries one of the fixture credentials, and echoes its scheme.
+components:
+  schemas:
+    thing:
+      type: object
+      properties:
+        scheme:
+          type: string
+    things_response:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/thing'
+  x-stackQL-resources:
+    things:
+      id: stackql_auth_alternatives_testing.alternatives.things
+      name: things
+      title: Things (auth alternatives target)
+      methods:
+        list_things:
+          operation:
+            $ref: '#/paths/~1alternatives~1things/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.items
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/things/methods/list_things'
+        insert: []
+        delete: []
+        update: []
+paths:
+  /alternatives/things:
+    get:
+      operationId: alternatives/things/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/things_response'
+      summary: List things, echoing the auth scheme of an accepted request

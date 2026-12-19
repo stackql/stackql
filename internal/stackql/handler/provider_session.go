@@ -373,9 +373,9 @@ func (source *standardHandlerContext) NewClientContext() HandlerContext {
 	target.providersMapMutex = &sync.Mutex{}
 	source.authMapMutex.Lock()
 	target.authContexts = source.authContexts.Clone()
-	target.docAuthProviders = map[string]struct{}{}
-	for name := range source.docAuthProviders {
-		target.docAuthProviders[name] = struct{}{}
+	target.docAuthProviders = map[string]bool{}
+	for name, alternatives := range source.docAuthProviders {
+		target.docAuthProviders[name] = alternatives
 	}
 	source.authMapMutex.Unlock()
 	source.providersMapMutex.Unlock()

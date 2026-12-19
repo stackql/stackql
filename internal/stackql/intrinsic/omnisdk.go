@@ -649,6 +649,10 @@ func providerAuthContext(ctx queryContext, resourcePath string) *dto.AuthCtx {
 	if err != nil {
 		return nil
 	}
+	// Passing the document's own auth would bypass its alternatives; omnisdk picks among them.
+	if host, ok := ctx.(interface{ DocumentSelectsAuth(string) bool }); ok && host.DocumentSelectsAuth(providerName) {
+		return nil
+	}
 	return authCtx
 }
 
