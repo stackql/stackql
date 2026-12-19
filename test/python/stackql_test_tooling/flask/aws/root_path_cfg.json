@@ -284,6 +284,25 @@
             "Content-Type": ["text/xml"]
         }
     },
+    "GET:/:s3_dropped_connection": {
+        "method": "GET",
+        "path": "/",
+        "queryStringParameters": { 
+          "max-keys": [ "1000" ]
+        },
+        "headers": {
+            "Authorization": [
+                "^.*eu-central-1.*SignedHeaders=.*host;.*x-amz-date.*$"
+            ]
+        },
+        "body_conditions": {},
+        "template": "list_bucket_contents_01.xml",
+        "status": 200,
+        "drop_odd_requests": true,
+        "response_headers": {
+            "Content-Type": ["text/xml"]
+        }
+    },
     "GET:/:12": {
         "method": "GET",
         "path": "/",

@@ -5,6 +5,7 @@ import re
 import json
 import base64
 import datetime
+import itertools
 
 app = Flask(__name__)
 app.template_folder = os.path.join(os.path.dirname(__file__), "templates")
@@ -207,6 +208,8 @@ class GetMatcherConfig:
 config_path = os.path.join(os.path.dirname(__file__), "root_path_cfg.json")
 cfg_obj: GetMatcherConfig = GetMatcherConfig()
 
+_dropped_connection_requests = itertools.count()
+
 def _extract_request_region(request: Request) -> str:
     auth_header = request.headers.get("Authorization", "")
     return '' if len(auth_header.split('/')) < 3 else  auth_header.split('/')[2]
@@ -259,6 +262,11 @@ def generic_handler(request: Request):
     response = make_response(render_template(route_cfg["template"], request=request, region=region, twelve_days_ago=twelve_days_ago))
     response.headers.update(route_cfg.get("response_headers", {}))
     response.status_code = route_cfg.get("status", 200)
+    if route_cfg.get("drop_odd_requests") and next(_dropped_connection_requests) % 2 == 0:
+        # Declare the whole body but send half; the dev server then closes the connection.
+        body = response.get_data()
+        response.set_data(body[:len(body) // 2])
+        response.headers["Content-Length"] = str(len(body))
     return response
 
 if __name__ == "__main__":
