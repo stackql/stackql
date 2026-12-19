@@ -1,0 +1,24 @@
+id: stackql_auth_alternatives_testing
+name: stackql_auth_alternatives_testing
+openapi: 3.0.3
+config:
+  auth:
+    type: basic
+    username_var: STACKQL_ALTERNATIVES_TESTING_USERNAME
+    password_var: STACKQL_ALTERNATIVES_TESTING_PASSWORD
+    selection: exclusive
+    alternatives:
+      - type: bearer
+        credentialsenvvar: STACKQL_ALTERNATIVES_TESTING_TOKEN
+providerServices:
+  alternatives:
+    description: Auth alternatives against the local mock.
+    id: alternatives:v0.1.0
+    name: alternatives
+    preferred: true
+    service:
+      $ref: stackql_auth_alternatives_testing/v0.1.0/services/alternatives.yaml
+    title: Auth alternatives testing
+    version: v0.1.0
+servers: []
+version: v0.1.0

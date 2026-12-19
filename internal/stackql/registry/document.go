@@ -11,6 +11,7 @@ type ProviderDocument interface {
 	GetName() string
 	GetMinStackQLVersion() string
 	GetAuth() (*omnisdk.ProviderAuth, bool)
+	HasAuthAlternatives() bool
 	ExternalTables() (map[string]sqlengine.SQLExternalTable, error)
 }
 
@@ -21,6 +22,7 @@ type providerDocument struct {
 		Minimum string                `yaml:"minStackQLVersion"`
 		Tables  map[string]yaml.Node  `yaml:"sqlExternalTables"`
 	} `yaml:"config"`
+	authAlternatives bool
 }
 
 func parseProviderDocument(data []byte) (ProviderDocument, error) {
@@ -28,6 +30,17 @@ func parseProviderDocument(data []byte) (ProviderDocument, error) {
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
+	var auth struct {
+		Config struct {
+			Auth struct {
+				Alternatives []yaml.Node `yaml:"alternatives"`
+			} `yaml:"auth"`
+		} `yaml:"config"`
+	}
+	if err := yaml.Unmarshal(data, &auth); err != nil {
+		return nil, err
+	}
+	doc.authAlternatives = len(auth.Config.Auth.Alternatives) > 0
 	return &doc, nil
 }
 func (d *providerDocument) GetName() string              { return d.Name }
@@ -35,6 +48,9 @@ func (d *providerDocument) GetMinStackQLVersion() string { return d.Config.Minim
 func (d *providerDocument) GetAuth() (*omnisdk.ProviderAuth, bool) {
 	return d.Config.Auth, d.Config.Auth != nil
 }
+
+// HasAuthAlternatives reports whether the document lists further auth methods for omnisdk to choose from.
+func (d *providerDocument) HasAuthAlternatives() bool { return d.authAlternatives }
 func (d *providerDocument) ExternalTables() (map[string]sqlengine.SQLExternalTable, error) {
 	out := make(map[string]sqlengine.SQLExternalTable, len(d.Config.Tables))
 	for name, node := range d.Config.Tables {

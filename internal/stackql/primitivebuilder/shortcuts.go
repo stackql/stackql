@@ -247,6 +247,9 @@ func NewShowInstructionExecutor(
 		if len(rows) == 0 {
 			columns = []string{"name", "version"}
 		}
+		if extended {
+			columns = []string{"name", "version", "selected_auth"}
+		}
 	case "VERSION":
 		columns, rows = buildVersionShowOutput(extended)
 	case "CONTRIBUTORS":

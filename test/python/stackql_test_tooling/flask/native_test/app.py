@@ -54,6 +54,12 @@ def _ovh_keys(req) -> dict:
     }
 
 
+_ALTERNATIVES_CREDENTIALS = {
+    "bearer stackql-alternatives-testing-token": "bearer",
+    "basic " + base64.b64encode(b"stackql-alternatives-testing-user:stackql-alternatives-testing-password").decode(): "basic",
+}
+
+
 def _oci_auth_fields(req) -> dict:
     # Crack the draft-cavage Authorization header into columns the suite can
     # assert on; the signature itself varies per request (date) so it is not echoed.
@@ -261,6 +267,16 @@ def create_app() -> Flask:
             return jsonify({"error": err}), 401
         body = request.get_json(silent=True) or {}
         return jsonify(dict(name=body.get("name", ""), **_ovh_keys(request)))
+
+    # ---- auth alternatives target -------------------------------------------
+
+    @app.get("/alternatives/things")
+    def alternatives_things_list():
+        auth = request.headers.get("Authorization", "")
+        scheme, _, credential = auth.partition(" ")
+        if (method := _ALTERNATIVES_CREDENTIALS.get(f"{scheme.lower()} {credential}")) is None:
+            return jsonify({"error": "unexpected credential"}), 401
+        return jsonify({"items": [{"scheme": method}]})
 
     # ---- server variable env resolution target -----------------------------
 
