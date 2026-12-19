@@ -21,6 +21,7 @@ type RuntimeCtx struct {
 	ExecutionConcurrencyLimit    int
 	UnionConcurrencyLimit        int
 	HTTPLogEnabled               bool
+	HTTPCredentialDestinations   string
 	HTTPMaxResponseBytes         int
 	HTTPMaxResults               int
 	HTTPPageLimit                int
@@ -142,6 +143,8 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		retVal = setInt(&rc.UnionConcurrencyLimit, val)
 	case HTTPLogEnabledKey:
 		retVal = setBool(&rc.HTTPLogEnabled, val)
+	case HTTPCredentialDestinationsKey:
+		rc.HTTPCredentialDestinations = val
 	case HTTPMaxResponseBytesKey:
 		retVal = setInt(&rc.HTTPMaxResponseBytes, val)
 	case HTTPMaxResultsKey:
@@ -242,6 +245,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		ExecutionConcurrencyLimit:    rc.ExecutionConcurrencyLimit,
 		UnionConcurrencyLimit:        rc.UnionConcurrencyLimit,
 		HTTPLogEnabled:               rc.HTTPLogEnabled,
+		HTTPCredentialDestinations:   rc.HTTPCredentialDestinations,
 		HTTPMaxResponseBytes:         rc.HTTPMaxResponseBytes,
 		HTTPMaxResults:               rc.HTTPMaxResults,
 		HTTPPageLimit:                rc.HTTPPageLimit,

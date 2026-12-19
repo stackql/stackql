@@ -68,10 +68,10 @@ func configureAuthCandidate(candidate *dto.AuthCtx, node *sqlparser.Auth) {
 func authenticateCandidate(ctx queryContext, provider string, candidate *dto.AuthCtx) error {
 	switch strings.ToLower(candidate.Type) {
 	case dto.AuthAWSIdentityCenter, dto.AuthAzureDeviceCode:
-		return interactiveDeviceLogin(ctx, candidate)
+		return interactiveDeviceLogin(ctx, provider, candidate)
 	}
 	if candidate.UsesInteractiveOAuth() {
-		return interactiveOAuthLogin(ctx, candidate)
+		return interactiveOAuthLogin(ctx, provider, candidate)
 	}
 	credential := omnisdk.NewCredential(provider, *dto.OmniAuth(candidate))
 	if err := credential.Check(); err != nil {

@@ -26,3 +26,9 @@ Unknown Selector Fails Before Requests
 
 Missing Declared Source Stays Required
     Missing Declared Source Stays Required
+
+Credential Destinations Allow Permitted Host
+    Credential Destinations Allow Permitted Host
+
+Credential Destinations Refuse Other Hosts Before Request
+    Credential Destinations Refuse Other Hosts Before Request

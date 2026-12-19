@@ -176,6 +176,7 @@ func openStream(
 			RequestTimeout:   apiRequestTimeout(ctx),
 			MaxResponseBytes: int64(ctx.GetRuntimeContext().HTTPMaxResponseBytes),
 		},
+		CredentialDestinations: dto.GetCredentialDestinations(ctx.GetRuntimeContext().HTTPCredentialDestinations),
 	}
 	if err = configureCaller(ctx, &args); err != nil {
 		return nil, err
@@ -670,7 +671,7 @@ func providerAuthByProvider(ctx queryContext, cloud string) (map[string]*omnisdk
 	}
 	credential := sessionAuth(ctx, authCtx)
 	if authCtx.OAuthSession != nil {
-		bearer, err := authCtx.OAuthSession.Auth(executionContext(ctx))
+		bearer, err := authCtx.OAuthSession.Auth(credentialDestinations(ctx, cloud))
 		if err != nil {
 			return nil, err
 		}
