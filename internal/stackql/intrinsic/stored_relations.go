@@ -165,7 +165,7 @@ func (r *storedResolver) with(clause *sqlparser.With, depth int) error {
 		return nil
 	}
 	if clause.Recursive {
-		return fmt.Errorf("recursive provider CTEs require an iterative execution boundary")
+		return fmt.Errorf("WITH RECURSIVE cannot be the source of an INSERT; select from it in a FROM subquery")
 	}
 	for _, definition := range clause.CTEs {
 		prepared, err := r.selectStatement(definition.Select, depth+1)
@@ -428,6 +428,10 @@ func firstSelect(stmt sqlparser.SelectStatement) *sqlparser.Select {
 func (r *storedResolver) selectStatement(stmt sqlparser.SelectStatement, depth int) (sqlparser.SelectStatement, error) {
 	if depth >= derivedRelationMaxDepth {
 		return nil, fmt.Errorf("stored relation expansion exceeds nesting bound")
+	}
+	// The derived planner runs a recursive statement itself, preparing each term's relations.
+	if recursiveClause(stmt) != nil {
+		return stmt, nil
 	}
 	switch node := stmt.(type) {
 	case *sqlparser.Select:

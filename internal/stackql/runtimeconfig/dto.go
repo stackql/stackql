@@ -14,6 +14,7 @@ const (
 	AuthNullStr                     string = "null_auth"
 	DryRunFlagKey                   string = "dryrun"
 	ExecutionConcurrencyLimitKey    string = "execution.concurrency.limit"
+	RecursiveMaxRequestsKey         string = "execution.recursive.maxRequests"
 	UnionConcurrencyLimitKey        string = "union.concurrency.limit"
 	DefaultUnionConcurrencyLimit           = 4
 	AuthCtxKey                      string = "auth"

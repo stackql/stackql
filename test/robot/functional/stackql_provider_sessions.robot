@@ -124,6 +124,15 @@ IaC Insert Prunes Omitted Resources
 Recursive Provider CTE Follows A Cycle With Concurrent Requests
     Recursive Provider CTE    WITH RECURSIVE asset_walk(id) AS (SELECT 'root' AS id UNION SELECT f.id FROM asset_walk t JOIN widgets.things.folders f ON f.parent = t.id), inventory AS (SELECT id FROM asset_walk) SELECT id FROM inventory;
 
+Recursive Provider CTE Finishes Within The Request Limit
+    Recursive Provider Walks Chain    WITH RECURSIVE walk(id) AS (SELECT f.id FROM widgets.things.folders f WHERE f.parent = 'chain-8-0' UNION ALL SELECT f.id FROM walk w JOIN widgets.things.folders f ON f.parent = w.id) SELECT id FROM walk;    --execution.recursive.maxRequests    9
+
+Recursive Provider CTE Over The Request Limit Fails Before Sending More
+    Recursive Provider Stops At Request Limit    WITH RECURSIVE walk(id) AS (SELECT f.id FROM widgets.things.folders f WHERE f.parent = 'chain-8-0' UNION ALL SELECT f.id FROM walk w JOIN widgets.things.folders f ON f.parent = w.id) SELECT id FROM walk;    5
+
+Recursive Provider CTE Runs Inside A FROM Subquery
+    Recursive Provider Walks Chain    SELECT id FROM (WITH RECURSIVE walk(id) AS (SELECT f.id FROM widgets.things.folders f WHERE f.parent = 'chain-8-0' UNION ALL SELECT f.id FROM walk w JOIN widgets.things.folders f ON f.parent = w.id) SELECT id FROM walk) AS chain;
+
 Recursive Main Work Option Is Readable And Resettable
     Recursive Option Round Trips    SELECT $recursive_materialize AS enabled; SET recursive_materialize = true; SELECT $recursive_materialize AS enabled; UNSET recursive_materialize; SELECT $recursive_materialize AS enabled;
 

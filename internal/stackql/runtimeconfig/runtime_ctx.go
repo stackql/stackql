@@ -19,6 +19,7 @@ type RuntimeCtx struct {
 	DryRunFlag                   bool
 	ErrorPresentation            string
 	ExecutionConcurrencyLimit    int
+	RecursiveMaxRequests         int
 	UnionConcurrencyLimit        int
 	HTTPLogEnabled               bool
 	HTTPCredentialDestinations   string
@@ -139,6 +140,8 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		rc.ErrorPresentation = val
 	case ExecutionConcurrencyLimitKey:
 		retVal = setInt(&rc.ExecutionConcurrencyLimit, val)
+	case RecursiveMaxRequestsKey:
+		retVal = setInt(&rc.RecursiveMaxRequests, val)
 	case UnionConcurrencyLimitKey:
 		retVal = setInt(&rc.UnionConcurrencyLimit, val)
 	case HTTPLogEnabledKey:
@@ -243,6 +246,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		DryRunFlag:                   rc.DryRunFlag,
 		ErrorPresentation:            rc.ErrorPresentation,
 		ExecutionConcurrencyLimit:    rc.ExecutionConcurrencyLimit,
+		RecursiveMaxRequests:         rc.RecursiveMaxRequests,
 		UnionConcurrencyLimit:        rc.UnionConcurrencyLimit,
 		HTTPLogEnabled:               rc.HTTPLogEnabled,
 		HTTPCredentialDestinations:   rc.HTTPCredentialDestinations,

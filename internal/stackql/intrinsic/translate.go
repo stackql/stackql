@@ -65,9 +65,10 @@ func (d *standardDocQuery) getBundles() []string { return d.bundles }
 // providers, and refuses one mixing them with anything else: omnisdk runs the
 // whole query, so every relation in it has to be one it can resolve.
 //
-//nolint:gocognit // Classify each FROM relation, including nested SELECTs, in one traversal.
+//nolint:gocognit,funlen // Classify each FROM relation, including nested SELECTs, in one traversal.
 func fromDocProviders(from sqlparser.TableExprs, currentProvider string) (bool, error) {
 	var docs, others []string
+	ctes := map[string]bool{}
 	var walk func(expr sqlparser.TableExpr)
 	var walkStatement func(sqlparser.SelectStatement)
 	walk = func(expr sqlparser.TableExpr) {
@@ -78,8 +79,8 @@ func fromDocProviders(from sqlparser.TableExprs, currentProvider string) (bool, 
 				return
 			}
 			tableName, isName := node.Expr.(sqlparser.TableName)
-			if isName && tableName.Name.GetRawVal() == "dual" &&
-				tableName.Qualifier.IsEmpty() && tableName.QualifierSecond.IsEmpty() {
+			if isName && tableName.Qualifier.IsEmpty() && tableName.QualifierSecond.IsEmpty() &&
+				(tableName.Name.GetRawVal() == "dual" || ctes[strings.ToLower(tableName.Name.GetRawVal())]) {
 				return
 			}
 			if !isName {
@@ -109,6 +110,13 @@ func fromDocProviders(from sqlparser.TableExprs, currentProvider string) (bool, 
 	walkStatement = func(stmt sqlparser.SelectStatement) {
 		switch node := stmt.(type) {
 		case *sqlparser.Select:
+			// A nested WITH's reads sit in its definitions; its names are not relations.
+			if node.With != nil {
+				for _, cte := range node.With.CTEs {
+					ctes[strings.ToLower(cte.Name.GetRawVal())] = true
+					walkStatement(cte.Select)
+				}
+			}
 			for _, child := range node.From {
 				walk(child)
 			}
