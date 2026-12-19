@@ -42,6 +42,14 @@ func OmniAuth(authCtx *AuthCtx) *omnisdk.Auth {
 		Password:       authCtx.Password,
 		UsernameEnvVar: authCtx.EnvVarUsername,
 		PasswordEnvVar: authCtx.EnvVarPassword,
+
+		ApplicationKey:          authCtx.OvhApplicationKey,
+		ApplicationKeyEnvVar:    authCtx.OvhApplicationKeyEnvVar,
+		ApplicationSecret:       authCtx.OvhApplicationSecret,
+		ApplicationSecretEnvVar: authCtx.OvhApplicationSecretEnvVar,
+		ConsumerKey:             authCtx.OvhConsumerKey,
+		ConsumerKeyEnvVar:       authCtx.OvhConsumerKeyEnvVar,
+		TimeURL:                 authCtx.OvhTimeURL,
 	}
 	if authCtx.AWSProfile != "" {
 		auth.Profile = authCtx.AWSProfile

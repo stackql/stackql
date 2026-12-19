@@ -99,6 +99,20 @@ When no raw value is present, the standard OCI config file convention applies:
 
 `config_file_path` defaults to `~/.oci/config` and `profile` to `DEFAULT`; `passphrase` / `passphrase_env_var` also apply to the config file key. This is the same file used by the OCI CLI and Terraform.
 
+## OVH Auth
+
+Type `ovh_signing_v1` signs requests with the OVHcloud application key scheme: `X-Ovh-Application`, `X-Ovh-Consumer`, `X-Ovh-Timestamp` and `X-Ovh-Signature` (`$1$` + SHA-1 of the application secret, consumer key, method, full URL, body and timestamp). Each request is signed as it is sent, so the signature covers the exact URL and body.
+
+The application key, application secret and consumer key are each a literal key (`application_key`, `application_secret`, `consumer_key`) or an env var indirection (`application_key_env_var`, `application_secret_env_var`, `consumer_key_env_var`); the literal wins when both are set. All three are required; a partial set fails fast with `cannot compose OVH signing credentials: <missing names> not set` and no request is sent.
+
+```json
+{"ovh": {"type": "ovh_signing_v1", "application_key_env_var": "OVH_APPLICATION_KEY", "application_secret_env_var": "OVH_APPLICATION_SECRET", "consumer_key_env_var": "OVH_CONSUMER_KEY"}}
+```
+
+A provider document can name the same `*_env_var` keys in `config.auth`, in which case no `--auth` argument is needed. An `--auth` context of type `ovh_signing_v1` replaces the document's keys wholesale.
+
+The timestamp uses the API's clock, read without credentials once per `time_url` for the process. `time_url` defaults to `<request host>/1.0/auth/time`; in a provider document it may use the `config.auth` `variables`. Creating a consumer key is done with OVHcloud, outside stackql.
+
 ## k8s auth
 
 k8s supports an adaptable auth flow [client-go credential plugins](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#client-go-credential-plugins), which can be and is leveraged by k8s vendors.

@@ -1,0 +1,21 @@
+id: stackql_ovh_testing
+name: stackql_ovh_testing
+openapi: 3.0.3
+config:
+  auth:
+    type: ovh_signing_v1
+    application_key_env_var: STACKQL_OVH_TESTING_APPLICATION_KEY
+    application_secret_env_var: STACKQL_OVH_TESTING_APPLICATION_SECRET
+    consumer_key_env_var: STACKQL_OVH_TESTING_CONSUMER_KEY
+providerServices:
+  signing:
+    description: OVH request signing (ovh_signing_v1) against the local mock.
+    id: signing:v0.1.0
+    name: signing
+    preferred: true
+    service:
+      $ref: stackql_ovh_testing/v0.1.0/services/signing.yaml
+    title: OVH signing testing
+    version: v0.1.0
+servers: []
+version: v0.1.0

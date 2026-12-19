@@ -443,6 +443,9 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
         'STACKQL_OCI_TESTING_USER_OCID',
         'STACKQL_OCI_TESTING_FINGERPRINT',
         'STACKQL_OCI_TESTING_PRIVATE_KEY_PATH',
+        'STACKQL_OVH_TESTING_APPLICATION_KEY',
+        'STACKQL_OVH_TESTING_APPLICATION_SECRET',
+        'STACKQL_OVH_TESTING_CONSUMER_KEY',
         'STACKQL_NATIVE_TEST_DEPLOYMENT',
     ):
       if os.environ.get(k) is not None:

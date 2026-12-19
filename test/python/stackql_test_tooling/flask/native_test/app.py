@@ -17,11 +17,41 @@ import base64
 import hashlib
 import re
 import threading
+import time
 
 from flask import Flask, Response, jsonify, request
 
 
 _OCI_POST_SIGNED_HEADERS = "date (request-target) host content-length content-type x-content-sha256"
+
+_OVH_APPLICATION_SECRET = "stackql-ovh-testing-application-secret"
+_OVH_CLOCK_OFFSET_SECONDS = 3600
+
+
+def _ovh_signature_error(req) -> str:
+    # Recompute the signature over the URL and body as received, with this server's clock.
+    timestamp = req.headers.get("X-Ovh-Timestamp", "")
+    if not timestamp.isdigit() or abs(int(timestamp) - (int(time.time()) + _OVH_CLOCK_OFFSET_SECONDS)) > 60:
+        return f"timestamp {timestamp!r} is not this server's clock"
+    raw_uri = req.environ.get("RAW_URI") or req.environ.get("REQUEST_URI") or req.full_path
+    signed = b"+".join([
+        _OVH_APPLICATION_SECRET.encode(),
+        req.headers.get("X-Ovh-Consumer", "").encode(),
+        req.method.encode(),
+        f"{req.scheme}://{req.host}{raw_uri}".encode(),
+        req.get_data(),
+        timestamp.encode(),
+    ])
+    if req.headers.get("X-Ovh-Signature") != "$1$" + hashlib.sha1(signed).hexdigest():
+        return "X-Ovh-Signature mismatch"
+    return ""
+
+
+def _ovh_keys(req) -> dict:
+    return {
+        "application_key": req.headers.get("X-Ovh-Application", ""),
+        "consumer_key": req.headers.get("X-Ovh-Consumer", ""),
+    }
 
 
 def _oci_auth_fields(req) -> dict:
@@ -212,6 +242,25 @@ def create_app() -> Flask:
             return jsonify({"error": "x-content-sha256 mismatch"}), 400
         body = request.get_json(silent=True) or {}
         return jsonify(dict(name=body.get("name", ""), **fields))
+
+    # ---- OVH request signing (ovh_signing_v1) target -----------------------
+
+    @app.get("/1.0/auth/time")
+    def ovh_auth_time():
+        return str(int(time.time()) + _OVH_CLOCK_OFFSET_SECONDS)
+
+    @app.get("/ovh/things")
+    def ovh_things_list():
+        if err := _ovh_signature_error(request):
+            return jsonify({"error": err}), 401
+        return jsonify({"items": [dict(name="thing-1", **_ovh_keys(request))]})
+
+    @app.post("/ovh/things")
+    def ovh_things_create():
+        if err := _ovh_signature_error(request):
+            return jsonify({"error": err}), 401
+        body = request.get_json(silent=True) or {}
+        return jsonify(dict(name=body.get("name", ""), **_ovh_keys(request)))
 
     # ---- server variable env resolution target -----------------------------
 
