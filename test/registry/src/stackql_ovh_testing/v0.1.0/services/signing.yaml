@@ -1,0 +1,85 @@
+openapi: 3.0.1
+servers:
+  - url: http://localhost:1070
+info:
+  version: v0.1.0
+  title: OVH signing testing
+  description: |-
+    Exercises the ovh_signing_v1 auth type end to end. The flask mock serves its
+    clock an hour ahead at /1.0/auth/time and rejects any request whose
+    X-Ovh-Signature does not match the URL, body and timestamp it received.
+components:
+  schemas:
+    thing:
+      type: object
+      properties:
+        name:
+          type: string
+        application_key:
+          type: string
+        consumer_key:
+          type: string
+    things_response:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/thing'
+  x-stackQL-resources:
+    things:
+      id: stackql_ovh_testing.signing.things
+      name: things
+      title: Things (OVH signing target)
+      methods:
+        list_things:
+          operation:
+            $ref: '#/paths/~1ovh~1things/get'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.items
+        create_thing:
+          operation:
+            $ref: '#/paths/~1ovh~1things/post'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+      sqlVerbs:
+        select:
+          - $ref: '#/components/x-stackQL-resources/things/methods/list_things'
+        insert:
+          - $ref: '#/components/x-stackQL-resources/things/methods/create_thing'
+        delete: []
+        update: []
+paths:
+  /ovh/things:
+    get:
+      operationId: ovh/things/get
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/things_response'
+      summary: List things, echoing the signing keys of a verified request
+    post:
+      operationId: ovh/things/post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/thing'
+      summary: Create a thing, verifying the signature over the body sent
