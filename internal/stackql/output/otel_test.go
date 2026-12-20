@@ -344,3 +344,89 @@ func TestGetOutputWriter_OTel(t *testing.T) {
 		t.Fatalf("expected *OTelWriter, got %T", w)
 	}
 }
+
+type failAfterNWrites struct {
+	limit int
+	count int
+	err   error
+}
+
+func (f *failAfterNWrites) Write(p []byte) (int, error) {
+	f.count++
+	if f.count > f.limit {
+		return 0, f.err
+	}
+	return len(p), nil
+}
+
+func TestOTelWriter_FlushesPendingBatchOnMidStreamReadError(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		bodies []sink.OTelLogsData
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var data sink.OTelLogsData
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			t.Errorf("body is not LogsData: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		bodies = append(bodies, data)
+	}))
+	defer srv.Close()
+	t.Cleanup(func() { otelConfig = OTelConfig{} })
+	otelConfig = OTelConfig{Exporter: &sink.OTLPHTTPConfig{Endpoint: srv.URL + "/v1/logs", BatchSize: 10}}
+
+	failure := errors.New("continuation failed")
+	table := sqldata.NewSQLTable(0, "partial")
+	column := sqldata.NewSQLColumn(table, "id", 0, 25, 1024, 0, "TextFormat")
+	batch := sqldata.NewSQLResult([]sqldata.ISQLColumn{column}, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"one"})})
+	stream := &partialTableStream{batch: batch, failure: failure}
+
+	var out, errOut bytes.Buffer
+	w := NewOTelWriter(&out, &errOut, otelTestQuery, time.Time{})
+	if err := w.Write(stream); !errors.Is(err, failure) {
+		t.Fatalf("Write() error = %v, want %v", err, failure)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 1 || len(bodies[0].ResourceLogs) != 1 || len(bodies[0].ResourceLogs[0].ScopeLogs[0].LogRecords) != 1 {
+		t.Fatalf("expected 1 flushed batch with 1 row record on stream error, got %d batches", len(bodies))
+	}
+}
+
+func TestOTelWriter_FlushesPendingBatchOnWriteRowError(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		bodies []sink.OTelLogsData
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var data sink.OTelLogsData
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			t.Errorf("body is not LogsData: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		bodies = append(bodies, data)
+	}))
+	defer srv.Close()
+	t.Cleanup(func() { otelConfig = OTelConfig{} })
+	otelConfig = OTelConfig{Exporter: &sink.OTLPHTTPConfig{Endpoint: srv.URL + "/v1/logs", BatchSize: 10}}
+
+	writeErr := errors.New("stdout write failed")
+	out := &failAfterNWrites{limit: 1, err: writeErr}
+	var errOut bytes.Buffer
+	w := NewOTelWriter(out, &errOut, otelTestQuery, time.Time{})
+	stream := otelTestStream(
+		[]interface{}{"fw-a", "us-east1", false, nil},
+		[]interface{}{"fw-b", "us-east1", true, nil},
+	)
+	if err := w.Write(stream); !errors.Is(err, writeErr) {
+		t.Fatalf("Write() error = %v, want %v", err, writeErr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 1 || len(bodies[0].ResourceLogs) != 1 || len(bodies[0].ResourceLogs[0].ScopeLogs[0].LogRecords) != 1 {
+		t.Fatalf("expected 1 flushed batch with 1 row record on writeRow error, got %d batches", len(bodies))
+	}
+}

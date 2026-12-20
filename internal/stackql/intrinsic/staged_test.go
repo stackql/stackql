@@ -508,6 +508,35 @@ func TestValidateStatementDoesNotDispatchRequests(t *testing.T) {
 	}
 }
 
+func TestPlanStagedSelectOuterQuotesStringLiterals(t *testing.T) {
+	withUnstable(t, true)
+	sel := parseSelect(t, `select 'a\\"b' as x, 'it''s' as y from stackql_unstable_github.orgs.members order by x`)
+	for _, tc := range []struct {
+		formatter sqlparser.NodeFormatter
+		table     string
+		want      string
+	}{
+		{
+			formatter: astformat.SQLiteSelectExprsFormatter,
+			table:     `"__iql__.queries.7"`,
+			want:      `select 'a\"b' as x, 'it''s' as y from "__iql__.queries.7" order by x asc`,
+		},
+		{
+			formatter: astformat.PostgresSelectExprsFormatter,
+			table:     `"stackql_queries"."7"`,
+			want:      `select 'a\"b' as "x", 'it''s' as "y" from "stackql_queries"."7" order by "x" asc`,
+		},
+	} {
+		staged, err := planStagedSelect(sel, newDocTranslator("", sqliteDialect{}), tc.formatter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := staged.renderOuter(tc.table); got != tc.want {
+			t.Errorf("outer:\n got %s\nwant %s", got, tc.want)
+		}
+	}
+}
+
 func TestBackendExpressionQuoting(t *testing.T) {
 	for _, formatter := range []sqlparser.NodeFormatter{astformat.SQLiteSelectExprsFormatter, astformat.PostgresSelectExprsFormatter} {
 		buf := sqlparser.NewTrackedBuffer(backendExpressionFormatter(formatter))

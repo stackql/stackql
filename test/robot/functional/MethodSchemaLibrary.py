@@ -69,6 +69,10 @@ class MethodSchemaLibrary(ProviderSessionLibrary):
         rows = self.schema_sql("DESCRIBE EXTENDED widgets.things.abilities;")
         assert [(row["name"], row["type"]) for row in rows or []] == [("abilities", "string")], rows
 
+    def describe_extended_resource_lists_column_descriptions(self):
+        rows = self.schema_sql("DESCRIBE EXTENDED widgets.things.widgets;")
+        assert self.named(rows, "id")["description"] == "Widget identifier", rows
+
     @staticmethod
     def named(rows, name):
         return next(row for row in rows if row["name"] == name)

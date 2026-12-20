@@ -100,6 +100,8 @@ Prepare StackQL Environment
     Start StackQL PG Server mTLS Expose Backing DB    ${PG_SRV_PORT_MTLS_EXPORT}    ${PG_SRV_MTLS_CFG_STR}    {}    {}    ${SQL_BACKEND_CFG_STR_CANONICAL}    ${PG_SRV_PORT_DOCKER_MTLS_EXPORT}
     Start Postgres External Source If Viable
     Sleep    50s
+    # On macOS this mock can take a further 15s to answer its first connection.
+    Wait For Server    http://127.0.0.1:${MOCKSERVER_PORT_NATIVE_TEST}/casing/echo
 
 Start StackQL PG Server mTLS
     [Arguments]    ${_SRV_PORT_MTLS}    ${_MTLS_CFG_STR}    ${_NAMESPACES_CFG}    ${_GC_CFG}    ${_SQL_BACKEND_CFG}    ${_DOCKER_PORT}

@@ -188,7 +188,7 @@ class ProviderSessionLibrary:
                "paths": {"/widgets": {"get": {"operationId": "list_widgets",
                          "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}},
                                         {"name": "maxResults", "in": "query", "schema": {"type": "integer"}}],
-                         "responses": {"200": {"content": {"application/json": {"schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "active": {"type": "boolean"}, "count": {"type": "integer"}}}}}}}}}}},
+                         "responses": {"200": {"content": {"application/json": {"schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string", "description": "Widget identifier"}, "active": {"type": "boolean"}, "count": {"type": "integer"}}}}}}}}}}},
                "components": {"x-stackQL-resources": {"widgets": {"id": "widgets.things.widgets", "name": "widgets",
                               "config": {"pagination": {"responseToken": {"key": "Link", "location": "header"}}},
                               "methods": {"list": {"operation": {"$ref": "#/paths/~1widgets/get"}, "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
