@@ -455,6 +455,16 @@ Exec Show Results Hint Returns Response Rows
     ...    request_id,status\nreq-activate-1,ACTIVE
     ...    stackql_output=csv
 
+Exec Show Results Hint Returns A Scalar Selection As A Row
+    [Documentation]    An objectKey that lands on a bare value gives one row with a column
+    ...    named after it, not an empty result (stackql#992).
+    Should StackQL Exec Inline Equal
+    ...    ${STACKQL_EXE}    ${OKTA_SECRET_STR}    ${GITHUB_SECRET_STR}    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}    ${AUTH_CFG_STR}    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    exec /*+ SHOWRESULTS */ stackql_native_test.casing.activate.activate_status @id \= 'a1';
+    ...    status\nACTIVE
+    ...    stackql_output=csv
+
 Bodyless Exec Rejects Payload Without Panic
     [Documentation]    Negative: supplying @@json to a method with no request body
     ...    schema errors cleanly (the nil schema is guarded) instead of dereferencing nil.
