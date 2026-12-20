@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql-labs/omnisdk/pkg/query"
+	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 )
@@ -99,7 +100,7 @@ func execLiteral(expr sqlparser.Expr) (any, error) {
 
 func execFunc(ctx queryContext, node *sqlparser.Exec) func() internaldto.ExecutorOutput {
 	return func() internaldto.ExecutorOutput {
-		plan, _, err := execPlan(ctx, node)
+		plan, signature, err := execPlan(ctx, node)
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
@@ -107,12 +108,45 @@ func execFunc(ctx queryContext, node *sqlparser.Exec) func() internaldto.Executo
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
+		if sqlparser.ExtractCommentDirectives(node.Comments).IsSet("SHOWRESULTS") {
+			input := previewCfg
+			stream := &rowStream{
+				suppressFailedHeaders: true,
+				rows:                  rows,
+				batchSize:             input.getBatchSize(),
+				flushInterval:         input.getFlushInterval(),
+				table:                 sqldata.NewSQLTable(0, node.MethodName.Name.GetRawVal()),
+				typCfg:                ctx.GetTypingConfig(),
+				outputs:               []string{"*"},
+				emptyColumns:          func() []column { return execEmptyColumns(signature) },
+			}
+			primed, readErr := newPrimedStream(stream)
+			if readErr != nil {
+				return internaldto.NewErroneousExecutorOutput(readErr)
+			}
+			return internaldto.NewExecutorOutput(primed, nil, nil, nil, nil)
+		}
 		result := drainMutation(rows)
 		if result.GetError() == nil && (node.Await || sqlparser.ExtractCommentDirectives(node.Comments).IsSet("AWAIT")) {
 			return internaldto.NewExecutorOutput(nil, nil, nil, nil, nil)
 		}
 		return result
 	}
+}
+
+func execEmptyColumns(signature omnisdk.MethodSignature) []column {
+	if signature == nil {
+		return nil
+	}
+	names := signature.Columns()
+	if len(names) == 0 {
+		return nil
+	}
+	fields := omnisdk.Row{}
+	for _, name := range names {
+		fields[name] = nil
+	}
+	return outputColumns([]string{"*"}, []omnisdk.Row{fields})
 }
 
 // An EXEC used as a read source is a statement-local SDK relation.
