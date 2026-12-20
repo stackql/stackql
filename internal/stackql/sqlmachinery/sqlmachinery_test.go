@@ -36,6 +36,25 @@ func exec(t *testing.T, execQuerier sqlmachinery.ExecQuerier, query string, args
 	return res
 }
 
+func countRows(t *testing.T, querier sqlmachinery.Querier) int {
+	t.Helper()
+	rows, err := querier.Query("SELECT COUNT(*) FROM t")
+	if err != nil {
+		t.Fatalf("unexpected query error: %v", err)
+	}
+	defer rows.Close()
+	var count int
+	for rows.Next() {
+		if err = rows.Scan(&count); err != nil {
+			t.Fatalf("unexpected scan error: %v", err)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		t.Fatalf("unexpected rows error: %v", err)
+	}
+	return count
+}
+
 func TestExecQuerierRunsStatementsWithArguments(t *testing.T) {
 	var eq sqlmachinery.ExecQuerier = openDB(t)
 	exec(t, eq, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")
@@ -91,8 +110,8 @@ func TestQuerierReportsErrors(t *testing.T) {
 	var q sqlmachinery.Querier = openDB(t)
 	rows, err := q.Query("SELECT * FROM missing_table")
 	if err == nil {
-		_ = rows.Close()
-		t.Error("expected an error for a missing table")
+		defer rows.Close()
+		t.Errorf("expected an error for a missing table, got rows with error %v", rows.Err())
 	}
 }
 
@@ -106,19 +125,7 @@ func TestTransactionSatisfiesBothInterfaces(t *testing.T) {
 	}
 	var eq sqlmachinery.ExecQuerier = tx
 	exec(t, eq, "INSERT INTO t (id) VALUES (1)")
-	var q sqlmachinery.Querier = tx
-	rows, err := q.Query("SELECT COUNT(*) FROM t")
-	if err != nil {
-		t.Fatalf("unexpected query error: %v", err)
-	}
-	var count int
-	if rows.Next() {
-		if err = rows.Scan(&count); err != nil {
-			t.Fatalf("unexpected scan error: %v", err)
-		}
-	}
-	_ = rows.Close()
-	if count != 1 {
+	if count := countRows(t, tx); count != 1 {
 		t.Errorf("expected the transaction to see its own insert, got count %d", count)
 	}
 	if err = tx.Rollback(); err != nil {
