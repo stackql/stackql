@@ -30,8 +30,10 @@ components:
       properties:
         login:
           type: string
+          description: Login name
         id:
           type: integer
+          description: Numeric identifier
         type:
           type: string
   x-stackQL-resources:
