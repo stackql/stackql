@@ -223,15 +223,34 @@ func describeDocument(
 	if signature == nil {
 		return internaldto.NewErroneousExecutorOutput(fmt.Errorf("%s declares no response schema", address))
 	}
-	types := signature.ColumnTypes()
-	columns := make([]column, 0, len(signature.Columns()))
-	for _, name := range signature.Columns() {
-		columns = append(columns, column{name: name, dataType: types[name].Type})
-	}
 	if method != "" {
 		return describeDocumentMethod(ctx, signature, extended)
 	}
-	return describeDocumentColumns(ctx, columns, extended)
+	return describeDocumentColumns(ctx, describeColumns(signature), extended)
+}
+
+// describeColumns are the columns DESCRIBE (EXTENDED) lists for a
+// signature: each column's name and type, and the description its row
+// schema carries for it (#993) — the method schema view's descriptions,
+// matched by position as appendMethodOutputs matches them.
+func describeColumns(signature omnisdk.MethodSignature) []column {
+	types := signature.ColumnTypes()
+	var fields []omnisdk.FieldSchema
+	if rich, ok := signature.(omnisdk.SchemaMethodSignature); ok {
+		if row, available := rich.RowSchema(); available {
+			fields = row.Properties()
+		}
+	}
+	names := signature.Columns()
+	columns := make([]column, 0, len(names))
+	for i, name := range names {
+		col := column{name: name, dataType: types[name].Type}
+		if i < len(fields) {
+			col.description = fields[i].Description()
+		}
+		columns = append(columns, col)
+	}
+	return columns
 }
 
 // docSQLVerb is the verb a document maps a method to, upper-cased as SHOW
