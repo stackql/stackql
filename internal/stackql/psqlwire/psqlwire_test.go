@@ -37,9 +37,9 @@ func (c testColumn) GetFormat() string      { return c.format }
 
 var _ sqldata.ISQLColumn = testColumn{}
 
-func extract(t *testing.T, oid uint32, format string, value interface{}) string {
+func extract(t *testing.T, oid uint32, value interface{}) string {
 	t.Helper()
-	got, err := psqlwire.ExtractRowElement(testColumn{oid: oid, format: format}, value, pgtype.NewConnInfo())
+	got, err := psqlwire.ExtractRowElement(testColumn{oid: oid, format: textFormat}, value, pgtype.NewConnInfo())
 	if err != nil {
 		t.Fatalf("ExtractRowElement(oid %d, %v) failed: %v", oid, value, err)
 	}
@@ -65,7 +65,7 @@ func TestExtractRowElementText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extract(t, tc.oid, textFormat, tc.value); got != tc.want {
+			if got := extract(t, tc.oid, tc.value); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -74,10 +74,10 @@ func TestExtractRowElementText(t *testing.T) {
 
 func TestExtractRowElementUnwrapsValuers(t *testing.T) {
 	t.Parallel()
-	if got := extract(t, oidText, textFormat, sql.NullString{String: "wrapped", Valid: true}); got != "wrapped" {
+	if got := extract(t, oidText, sql.NullString{String: "wrapped", Valid: true}); got != "wrapped" {
 		t.Fatalf("valid NullString: got %q, want %q", got, "wrapped")
 	}
-	if got := extract(t, oidInt4, textFormat, sql.NullInt32{Int32: 9, Valid: true}); got != "9" {
+	if got := extract(t, oidInt4, sql.NullInt32{Int32: 9, Valid: true}); got != "9" {
 		t.Fatalf("valid NullInt32: got %q, want %q", got, "9")
 	}
 }
@@ -101,7 +101,7 @@ func TestExtractRowElementNumeric(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extract(t, oidNumeric, textFormat, tc.value); got != tc.want {
+			if got := extract(t, oidNumeric, tc.value); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
