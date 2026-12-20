@@ -792,7 +792,7 @@ func binaryExpression(operator string, left, right sqlparser.Expr) (query.Expr, 
 func literal(val *sqlparser.SQLVal) (query.Expr, error) {
 	switch val.Type { //nolint:exhaustive // hex, bit and bind values have no omnisdk literal
 	case sqlparser.StrVal:
-		return query.NewLiteral(strings.ReplaceAll(string(val.Val), `\"`, `"`)), nil
+		return query.NewLiteral(string(val.Val)), nil
 	case sqlparser.IntVal:
 		n, err := strconv.ParseInt(string(val.Val), 10, 64)
 		if err != nil {

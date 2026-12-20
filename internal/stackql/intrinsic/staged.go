@@ -202,9 +202,7 @@ func (r *stagedRefs) collect(expr sqlparser.SQLNode, aliases map[string]bool) er
 func (r *stagedRefs) formatter(inner sqlparser.NodeFormatter) sqlparser.NodeFormatter {
 	return func(buf *sqlparser.TrackedBuffer, node sqlparser.SQLNode) {
 		if literal, ok := node.(*sqlparser.SQLVal); ok && literal.Type == sqlparser.StrVal {
-			formatted := sqlparser.NewTrackedBuffer(inner)
-			formatted.Myprintf("%v", node)
-			buf.Myprintf("%s", strings.ReplaceAll(formatted.String(), `\"`, `"`))
+			buf.Myprintf("'%s'", strings.ReplaceAll(string(literal.Val), "'", "''"))
 			return
 		}
 		if col, isCol := node.(*sqlparser.ColName); isCol {

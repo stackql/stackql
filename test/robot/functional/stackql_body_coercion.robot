@@ -139,3 +139,17 @@ Update Fractional String For Integer Property Fails Before Request
     ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
     ...    update stackql_native_test.coerce.settings set data__retry_count \= '1.5' where service_id \= 'svc-1' returning echoed_body;
     ...    request body key 'retryCount': value '1.5' cannot be coerced to schema type 'integer'
+
+Update String Literal Escaped Quote Round Trips
+    [Documentation]    stackql #1019: backslashes in string literals survive translation and
+    ...    wire serialisation; the mock echoes the exact bytes received.
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    update stackql_native_test.coerce.settings set data__label \= 'a\x5c\x5c"b' where service_id \= 'svc-1' returning echoed_body;
+    ...    {"label":"a\x5c\x5c\x5c"b"}

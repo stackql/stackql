@@ -347,6 +347,44 @@ func TestTranslateOperatorPredicates(t *testing.T) {
 	}
 }
 
+// A string literal reaches omnisdk as the lexer decoded it: the backslash of
+// an escaped quote or a JSON escape is part of the value and must survive
+// (stackql #1019).
+func TestTranslateStringLiteralPreservesBackslashes(t *testing.T) {
+	withUnstable(t, true)
+	for sql, want := range map[string]string{
+		`login = 'a\\"b'`:   `login = a\"b`,
+		`login = 'a\\\\"b'`: `login = a\\"b`,
+		`login = 'a\\tb'`:   `login = a\tb`,
+		`login = 'a\\''b'`:  `login = a\'b`,
+		`login = 'it''s'`:   `login = it's`,
+	} {
+		sel := parseSelect(t, "select login from stackql_unstable_github.orgs.members where "+sql)
+		dq, err := newDocTranslator("", sqliteDialect{}).selectQuery(sel)
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		if got := describePredicate(dq.getQuery().Where()[0]); got != want {
+			t.Errorf("%s: got %s, want %s", sql, got, want)
+		}
+	}
+}
+
+// The same literal in an UPDATE assignment reaches omnisdk unchanged.
+func TestTranslateMutationStringLiteralPreservesBackslashes(t *testing.T) {
+	withUnstable(t, true)
+	sql := `update stackql_unstable_github.orgs.orgs o set description = 'a\\"b' where o.org = 'dummyorg'`
+	dq, err := newDocTranslator("", sqliteDialect{}).mutation(parseStatement(t, sql))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := assignmentShapes(dq.getQuery().Target())
+	want := []assignmentShape{{"description", `a\"b`}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("assignments %v, want %v", got, want)
+	}
+}
+
 // On a Postgres backend LIKE is Postgres's like(value, pattern), an ESCAPE clause rewriting the
 // pattern through like_escape as Postgres's parser does.
 func TestTranslateLikePostgres(t *testing.T) {
