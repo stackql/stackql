@@ -22,6 +22,7 @@ func mustTypingConfig(t *testing.T, dialect string) typing.Config {
 	return cfg
 }
 
+//nolint:gocognit // flat list of independent dialect checks
 func TestPostgresSystemDialectHelpers(t *testing.T) {
 	sys := &postgresSystem{
 		tableSchema:     "analytics",
@@ -135,6 +136,7 @@ func TestPostgresSystemWithoutExportNamespace(t *testing.T) {
 	}
 }
 
+//nolint:gocognit // flat list of independent dialect checks
 func TestSQLiteSystemDialectHelpers(t *testing.T) {
 	sys := &sqLiteSystem{
 		exportNamespace: "export",
