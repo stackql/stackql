@@ -302,6 +302,13 @@ components:
             mediaType: application/json
             openAPIDocKey: '200'
             objectKey: $
+        activate_status:
+          operation:
+            $ref: '#/paths/~1casing~1activate~1{id}/post'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.status
       sqlVerbs:
         select: []
         insert: []
