@@ -137,7 +137,8 @@ class _NginxConfigGenerator(object):
             f'{" " * self._n_indent}}}',
             '',
             f'{" " * self._n_indent}server {{',
-            f'{" " * self._n_indent}listen 443;',
+            # Loopback only, as the hosts entries are: GitHub runners can hold 127.0.0.2:443, which blocks a wildcard bind.
+            f'{" " * self._n_indent}listen 127.0.0.1:443;',
             f'{" " * self._n_indent}',
             f'{" " * self._n_indent}proxy_connect_timeout 1s;',
             f'{" " * self._n_indent}proxy_timeout 3s;',
