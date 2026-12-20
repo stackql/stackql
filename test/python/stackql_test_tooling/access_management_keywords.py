@@ -503,23 +503,26 @@ components:
         cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
         key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         key_path.chmod(0o600)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        config = {"server": {"transport": "http", "address": "0.0.0.0:" + str(port),
-                             "protocol_version": "2026-07-28", "mode": "full_access",
-                             "tls_cert_file": str(cert_path), "tls_key_file": str(key_path)},
-                  "enabled_tools": ["run_select_query"]}
         env = os.environ.copy()
         # Deliberately set a privileged process token: remote clients must never inherit it.
         env["STACKQL_CALLER_TOKEN"] = "server-process-token" if clients else token(subject="operator")
-        container = "stackql-access-" + uuid.uuid4().hex
-        server_base = list(base)
-        docker = server_base[0] == "docker"
-        if docker:
-            index = server_base.index("stackqlsrv")
-            server_base[index:index] = ["--publish", "127.0.0.1:" + str(port) + ":" + str(port), "--name", container]
-        command = server_base + ["--access.config", json.dumps({"path": str(config_file)}), "--mcp.config", json.dumps(config), "mcp"]
+        docker = base[0] == "docker"
+        def launch():
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            config = {"server": {"transport": "http", "address": "0.0.0.0:" + str(port),
+                                 "protocol_version": "2026-07-28", "mode": "full_access",
+                                 "tls_cert_file": str(cert_path), "tls_key_file": str(key_path)},
+                      "enabled_tools": ["run_select_query"]}
+            container = "stackql-access-" + uuid.uuid4().hex
+            server_base = list(base)
+            if docker:
+                index = server_base.index("stackqlsrv")
+                server_base[index:index] = ["--publish", "127.0.0.1:" + str(port) + ":" + str(port), "--name", container]
+            command = server_base + ["--access.config", json.dumps({"path": str(config_file)}), "--mcp.config", json.dumps(config), "mcp"]
+            start = log.seek(0, os.SEEK_END)
+            return port, container, start, subprocess.Popen(command, stdout=log, stderr=log, env=env)
         tls = ssl.create_default_context(cafile=str(cert_path))
         if clients:
             contexts = {}
@@ -530,7 +533,7 @@ components:
             token = lambda subject="reader": contexts[subject]
             invalid = [None] + [contexts[name] for name in ["untrusted", "expired", "ambiguous", "unknown"]]
         with (root / "mcp.log").open("w+") as log:
-            process = subprocess.Popen(command, stdout=log, stderr=log, env=env)
+            port, container, start, process = launch()
             try:
                 def call(credential, sql=query):
                     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "run_select_query"}
@@ -546,19 +549,31 @@ components:
                     except (urllib.error.URLError, ssl.SSLError, ConnectionError) as error:
                         if clients: return 0, str(error)
                         raise
-                for _ in range(100):
-                    if process.poll() is not None:
+                for attempt in range(5):
+                    started = False
+                    for _ in range(100):
+                        if process.poll() is not None:
+                            break
+                        try:
+                            status, response = call(token() if clients else None)
+                            if clients and status == 0: raise OSError(response)
+                            assert status == (200 if clients else 401), "HTTP readiness authentication failed"
+                            started = True
+                            break
+                        except (OSError, urllib.error.URLError):
+                            time.sleep(0.1)
+                    if started:
+                        break
+                    if process.poll() is None:
+                        raise AssertionError("protected HTTPS server did not start")
+                    # The probed port can be taken before the server binds it: retry on a fresh one.
+                    log.seek(start)
+                    if "bind:" not in log.read() or attempt == 4:
                         log.seek(0)
                         raise AssertionError("protected HTTPS server failed to start: " + log.read())
-                    try:
-                        status, response = call(token() if clients else None)
-                        if clients and status == 0: raise OSError(response)
-                        assert status == (200 if clients else 401), "HTTP readiness authentication failed"
-                        break
-                    except (OSError, urllib.error.URLError):
-                        time.sleep(0.1)
-                else:
-                    raise AssertionError("protected HTTPS server did not start")
+                    if docker:
+                        subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+                    port, container, start, process = launch()
                 reader = token()
                 status, output = call(reader)
                 assert status == 200 and "known-item" in output, "authorized HTTPS read failed: " + output
