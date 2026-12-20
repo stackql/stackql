@@ -204,8 +204,7 @@ internal sealed class BinaryResolver
             var target = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
 
             // Zip-slip guard: refuse entries that escape the destination.
-            if (!target.StartsWith(destFull + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                && !string.Equals(target, destFull, StringComparison.Ordinal))
+            if (!target.StartsWith(destFull + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
                     $"Bundle entry '{entry.FullName}' escapes the extraction directory.");
