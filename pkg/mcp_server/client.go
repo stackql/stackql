@@ -131,14 +131,13 @@ func (c *httpMCPClient) InspectTools() ([]map[string]any, error) {
 
 	c.logger.Infof("Connected to server (session ID: %s)", session.ID())
 
-	// First, list available tools.
+	// First, list available tools across all pages.
 	c.logger.Infof("Listing available tools...")
-	toolsResult, err := session.ListTools(context.Background(), nil)
-	if err != nil {
-		c.logger.Fatalf("Failed to list tools: %v", err)
-	}
 	var rv []map[string]any
-	for _, tool := range toolsResult.Tools {
+	for tool, err := range session.Tools(context.Background(), nil) {
+		if err != nil {
+			c.logger.Fatalf("Failed to list tools: %v", err)
+		}
 		c.logger.Infof("  - %s: %s\n", tool.Name, tool.Description)
 		toolInfo := map[string]any{
 			"name":        tool.Name,
