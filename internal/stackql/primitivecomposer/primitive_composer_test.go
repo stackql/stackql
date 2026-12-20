@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/astindirect"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 	"github.com/stackql/stackql/internal/stackql/parserutil"
@@ -13,13 +12,13 @@ import (
 	"github.com/stackql/stackql/internal/stackql/taxonomy"
 )
 
-func newComposer(parent primitivecomposer.PrimitiveComposer, ast sqlparser.SQLNode) primitivecomposer.PrimitiveComposer {
+func newComposer() primitivecomposer.PrimitiveComposer {
 	return primitivecomposer.NewPrimitiveComposer(
-		parent, ast, nil, nil, nil, taxonomy.TblMap{}, symtab.NewHashMapTreeSymTab(), nil, nil, nil)
+		nil, nil, nil, nil, nil, taxonomy.TblMap{}, symtab.NewHashMapTreeSymTab(), nil, nil, nil)
 }
 
 func TestNewPrimitiveComposerDefaults(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	if pc.GetParent() != nil {
 		t.Error("expected a root composer to have no parent")
 	}
@@ -56,7 +55,7 @@ func TestNewPrimitiveComposerDefaults(t *testing.T) {
 }
 
 func TestShouldCollectGarbageOnlyForTheRoot(t *testing.T) {
-	root := newComposer(nil, nil)
+	root := newComposer()
 	if !root.ShouldCollectGarbage() {
 		t.Error("expected the root composer to collect garbage")
 	}
@@ -67,7 +66,7 @@ func TestShouldCollectGarbageOnlyForTheRoot(t *testing.T) {
 }
 
 func TestNewChildPrimitiveComposer(t *testing.T) {
-	root := newComposer(nil, nil)
+	root := newComposer()
 	first := root.NewChildPrimitiveComposer(nil)
 	second := root.NewChildPrimitiveComposer(nil)
 	if first.GetParent() != root || second.GetParent() != root {
@@ -83,8 +82,8 @@ func TestNewChildPrimitiveComposer(t *testing.T) {
 }
 
 func TestAddChild(t *testing.T) {
-	root := newComposer(nil, nil)
-	other := newComposer(nil, nil)
+	root := newComposer()
+	other := newComposer()
 	root.AddChild(other)
 	if children := root.GetChildren(); len(children) != 1 || children[0] != other {
 		t.Errorf("expected the added child, got %v", children)
@@ -92,7 +91,7 @@ func TestAddChild(t *testing.T) {
 }
 
 func TestFlagsRoundTrip(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 
 	pc.SetIsIndirect(true)
 	if !pc.IsIndirect() {
@@ -120,7 +119,7 @@ func TestFlagsRoundTrip(t *testing.T) {
 }
 
 func TestSymbolsAreStoredInTheSymbolTable(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	if _, err := pc.GetSymbol("missing"); err == nil {
 		t.Error("expected an error for a missing symbol")
 	}
@@ -138,7 +137,7 @@ func TestSymbolsAreStoredInTheSymbolTable(t *testing.T) {
 }
 
 func TestMergeSymTabAddsPrefixedSymbols(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	other := symtab.NewHashMapTreeSymTab()
 	if err := other.SetSymbol("col", symtab.NewSymTabEntry("int", nil, "")); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -152,7 +151,7 @@ func TestMergeSymTabAddsPrefixedSymbols(t *testing.T) {
 }
 
 func TestSetSymTabReplacesTheSymbolTable(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	replacement := symtab.NewHashMapTreeSymTab()
 	pc.SetSymTab(replacement)
 	if pc.GetSymTab() != replacement {
@@ -161,7 +160,7 @@ func TestSetSymTabReplacesTheSymbolTable(t *testing.T) {
 }
 
 func TestSetColumnOrderKeepsTheHandleNames(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	pc.SetColumnOrder([]parserutil.ColumnHandle{{Name: "b"}, {Name: "a"}, {Name: "c"}})
 	if got, want := pc.GetColumnOrder(), []string{"b", "a", "c"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("expected %v, got %v", want, got)
@@ -169,7 +168,7 @@ func TestSetColumnOrderKeepsTheHandleNames(t *testing.T) {
 }
 
 func TestValueOnlyColumnsAndRows(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	pc.SetValOnlyCols(map[int]map[string]interface{}{
 		0: {"a": 1},
 		2: {"b": "two"},
@@ -193,7 +192,7 @@ func TestValueOnlyColumnsAndRows(t *testing.T) {
 }
 
 func TestLikeAbleColumnsRoundTrip(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	pc.SetLikeAbleColumns([]string{"name", "id"})
 	if got, want := pc.GetLikeAbleColumns(), []string{"name", "id"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("expected %v, got %v", want, got)
@@ -201,7 +200,7 @@ func TestLikeAbleColumnsRoundTrip(t *testing.T) {
 }
 
 func TestTxnCtrlCtrsRoundTrip(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	if pc.GetTxnCtrlCtrs() != nil {
 		t.Error("expected no transaction control counters by default")
 	}
@@ -217,7 +216,7 @@ func TestIsElideFollowsTheAstIndirect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	pc := newComposer(nil, nil).WithAstIndirect(ind)
+	pc := newComposer().WithAstIndirect(ind)
 	if pc.IsElide() {
 		t.Error("expected a composer over a non-elided indirect not to be elided")
 	}
@@ -228,7 +227,7 @@ func TestIsElideFollowsTheAstIndirect(t *testing.T) {
 }
 
 func TestGetIndirectDescribeSelectCtxWithoutIndirects(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	if ctx, ok := pc.GetIndirectDescribeSelectCtx(); ok || ctx != nil {
 		t.Errorf("expected no context without indirects, got %v, %v", ctx, ok)
 	}
@@ -239,15 +238,15 @@ func TestGetIndirectDescribeSelectCtxWithoutIndirects(t *testing.T) {
 }
 
 func TestGetIndirectDescribeSelectCtxWithoutAContext(t *testing.T) {
-	pc := newComposer(nil, nil)
-	pc.AddIndirect(newComposer(nil, nil))
+	pc := newComposer()
+	pc.AddIndirect(newComposer())
 	if ctx, ok := pc.GetIndirectDescribeSelectCtx(); ok || ctx != nil {
 		t.Errorf("expected no context when the indirect has none, got %v, %v", ctx, ok)
 	}
 }
 
 func TestContainsSQLDataSourceWithoutTables(t *testing.T) {
-	pc := newComposer(nil, nil)
+	pc := newComposer()
 	if pc.ContainsSQLDataSource() {
 		t.Error("expected no SQL data source without tables")
 	}
