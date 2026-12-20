@@ -109,6 +109,7 @@ class MCPLimitsLibrary:
         self.condition = threading.Condition()
         self.calls = []
         self.cancelled = []
+        self.paged = None
         self.release = threading.Event()
         self.closing = threading.Event()
         owner = self
@@ -118,12 +119,14 @@ class MCPLimitsLibrary:
                 pass
 
             def do_GET(self):
-                region = parse_qs(urlsplit(self.path).query).get("region", [""])[0]
+                query = parse_qs(urlsplit(self.path).query)
+                region = query.get("region", [""])[0]
+                first_of_two = region == owner.paged and "page" not in query
                 with owner.condition:
                     owner.calls.append(region)
                     owner.condition.notify_all()
                 deadline = time.monotonic() + 12
-                while not owner.release.is_set() and not owner.closing.is_set():
+                while not first_of_two and not owner.release.is_set() and not owner.closing.is_set():
                     readable, _, _ = select.select([self.connection], [], [], 0.02)
                     if readable and not self.connection.recv(1, socket.MSG_PEEK):
                         with owner.condition:
@@ -140,6 +143,8 @@ class MCPLimitsLibrary:
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(payload)))
+                    if first_of_two:
+                        self.send_header("Link", f'<{endpoint}/items?region={owner.paged}&page=2>; rel="next"')
                     self.end_headers()
                     self.wfile.write(payload)
                 except (BrokenPipeError, ConnectionResetError):
@@ -172,6 +177,8 @@ class MCPLimitsLibrary:
                            "operationId": "delete_item",
                            "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}}],
                            "responses": {"200": {"content": {"application/json": {"schema": {"type": "object"}}}}}}}},
+               "x-stackQL-config": {"pagination": {"requestToken": {"key": "page", "location": "query"},
+                                                   "responseToken": {"key": "Link", "location": "header"}}},
                "components": {"x-stackQL-resources": {
                    "items": {
                        "id": "mcp_limits.testing.items", "name": "items",
@@ -325,6 +332,15 @@ class MCPLimitsLibrary:
             self.release.set()
             self._success(self._query(client, followup), followup)
             assert "result" in client.call("ping"), "session died after the timeout"
+
+    def deadline_mid_read_is_not_a_partial_result(self, transport):
+        self.release.clear()
+        self.paged = uuid.uuid4().hex
+        with self._server(transport, 1, "1s") as client:
+            response = self._query(client, self.paged)
+            assert self.calls.count(self.paged) == 2, "the deadline did not fall on the second page: " + repr(self.calls)
+            assert response.get("result", {}).get("isError"), response
+            assert "server.request_timeout" in json.dumps(response), response
 
     @staticmethod
     def _extract_rows(response):
