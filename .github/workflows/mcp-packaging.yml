@@ -58,6 +58,11 @@ jobs:
         if: runner.os == 'Windows'
         with:
           go-version: '1.27.3'
+      # Git for Windows 2.56.1.2 dropped the unzip that package.sh uses
+      - name: unzip (windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install unzip -y --no-progress
       - run: npm ci --prefix npm
       - run: python scripts/test-packaging.py
 
