@@ -1,11 +1,11 @@
 {
-  "version": "1.2.1028",
-  "baseUrl": "https://releases.stackql.io/stackql/1.2.1028",
+  "version": "1.2.1139",
+  "baseUrl": "https://releases.stackql.io/stackql/1.2.1139",
   "platforms": {
-    "linux-x64": { "bundle": "stackql-mcp-linux-x64.mcpb", "sha256": "b25880e3f419092697016ceb3e7068f171f7b15c8a7e0f639a1d560234360d0b" },
-    "linux-arm64": { "bundle": "stackql-mcp-linux-arm64.mcpb", "sha256": "af6f42d5eac1a92cc991284f376c102b01ffc8817cafe633eef5670dcf15ed83" },
-    "windows-x64": { "bundle": "stackql-mcp-windows-x64.mcpb", "sha256": "f5c83e9f9c0e075ec0cf247acfe14d9d56e97b147ce4a7466438939e5fd16fcc" },
-    "windows-arm64": { "bundle": "stackql-mcp-windows-arm64.mcpb", "sha256": "974d0215eb96bf8b19b5fc1d8ebb45d20b5aac025093d5a1c646c2830694f53c" },
-    "darwin-universal": { "bundle": "stackql-mcp-darwin-universal.mcpb", "sha256": "c018677634effe851b1d770bf9f13d4df538e06a45b250503ff9ee2a0a45258a" }
+    "linux-x64": { "bundle": "stackql-mcp-linux-x64.mcpb", "sha256": "e0e143e7df9b8350b0a22464f39a5f740f39b202f52fc556692b329c3ec56ab3" },
+    "linux-arm64": { "bundle": "stackql-mcp-linux-arm64.mcpb", "sha256": "dd05f0f6ac9b5473c936e4dc84a9cae41267b1a0938794332e4be223a4078af2" },
+    "windows-x64": { "bundle": "stackql-mcp-windows-x64.mcpb", "sha256": "454ba3e8b13e7c807281a0f1369d198c48e4f7e992df41498dd10c71b4f13c3a" },
+    "windows-arm64": { "bundle": "stackql-mcp-windows-arm64.mcpb", "sha256": "d641ee9548e1121b494f7ddb9455d5ab4083abba9ed013e631de1ec3f930a4f0" },
+    "darwin-universal": { "bundle": "stackql-mcp-darwin-universal.mcpb", "sha256": "521b7c2e5d7cd341389253724a2c7918dc7c887f93d9281dbe7ad0d11c689629" }
   }
 }

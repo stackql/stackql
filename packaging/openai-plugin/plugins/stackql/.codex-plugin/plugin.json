@@ -1,6 +1,6 @@
 {
   "name": "stackql",
-  "version": "1.2.1028",
+  "version": "1.2.1139",
   "description": "Query, provision and deprovision cloud and SaaS resources with SQL through a local StackQL MCP stdio server. Provider credentials stay on the user's machine.",
   "author": {
     "name": "StackQL Studios",
