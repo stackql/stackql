@@ -263,9 +263,12 @@ Semi-automatic. Run [mcp-registry-publish](https://github.com/stackql/stackql/ac
 
 ### 9. Commit the version pins (npm, PyPI, both plugins) and open the pin PR
 
-Semi-automatic. The `npm-publish` job's version stamp lives only on the runner, so git still carries the previous release in `packaging/mcpb/npm/package.json`, `packaging/mcpb/pypi/pyproject.toml` and the two plugin packages. After 7a confirms `@stackql/mcp-server@X.Y.Z` is live, on a branch from `main`:
+Semi-automatic. The `npm-publish` job's version stamp lives only on the runner, so git still carries the previous release in `packaging/mcpb/npm/package.json`, `packaging/mcpb/pypi/pyproject.toml` and the two plugin packages. After 7a confirms `@stackql/mcp-server@X.Y.Z` is live, cut the pin branch from an up-to-date `main`, render and validate. From the repo root:
 
 ```bash
+git switch main
+git pull --ff-only origin main
+git switch -c chore/pins-X.Y.Z     # the uncommitted pyproject.toml stamp from step 7b comes along
 cd packaging/mcpb
 make npm-manifest VERSION=X.Y.Z    # npm/package.json + both plugin packages (openai-plugin-manifest, claude-plugin-manifest)
 make pypi-manifest VERSION=X.Y.Z   # pypi/pyproject.toml
@@ -279,13 +282,30 @@ python3 packaging/openai-plugin/scripts/smoke-test.py --launcher packaging/claud
 
 What the render changes, all of which is committed:
 
-- `packaging/mcpb/npm/package.json` and `packaging/mcpb/pypi/pyproject.toml`: `version` (their `platforms.json` renders are gitignored and re-rendered by CI).
+- `packaging/mcpb/npm/package.json`, `packaging/mcpb/npm/package-lock.json` (both `version` fields) and `packaging/mcpb/pypi/pyproject.toml`: `version` (their `platforms.json` renders are gitignored and re-rendered by CI).
 - `packaging/openai-plugin/plugins/stackql/`: `plugin.json` version, the derived `.codex-plugin/plugin.json`, and the vendored payload `server/bin/stackql-mcp.js` (the npm launcher, verbatim), `server/platforms.json` (the pins for `X.Y.Z`), `LICENSE`, `assets/icon.png`, `skills/stackql-setup/SKILL.md`.
 - `packaging/claude-plugin/`: `.claude-plugin/plugin.json` version and the same vendored payload.
 
-Both plugins read the plugin from git, so their `platforms.json` is committed, unlike the wrappers'. The validators fail when any vendored file or version disagrees with `packaging/mcpb/npm`. Open a PR (`chore/pins-X.Y.Z`); the `stdio-plugins` workflow repeats validation and the smoke tests on four platforms, re-renders both plugins from the published checksums and fails if the committed payload differs, runs `claude plugin validate --strict`, and builds the ChatGPT directory ZIP as a run artifact. Merge it. The Codex repo marketplace (`codex plugin marketplace add stackql/stackql --sparse .agents/plugins --sparse packaging/openai-plugin`) serves the new pin as soon as the merge lands; nothing else to do for it.
+Both plugins read the plugin from git, so their `platforms.json` is committed, unlike the wrappers'. The validators fail when any vendored file or version disagrees with `packaging/mcpb/npm`. Once they pass, commit, push and open the PR:
+
+```bash
+git add packaging/mcpb/npm packaging/mcpb/pypi/pyproject.toml packaging/openai-plugin/plugins packaging/claude-plugin
+git status --short                 # only the files listed above, all staged
+git commit -m "pins-X.Y.Z" -m "Summary:" -m "- Pin the npm and PyPI wrappers and both local stdio plugins to vX.Y.Z (release step 9); the committed plugin platforms.json pins match the release .mcpb.sha256 assets."
+git push -u origin chore/pins-X.Y.Z
+gh pr create --base main --title "pins-X.Y.Z" --body "Release step 9 for vX.Y.Z: pin the npm and PyPI wrappers and both local stdio plugins to X.Y.Z and the published bundle checksums."
+```
+
+The `stdio-plugins` workflow repeats validation and the smoke tests on four platforms, re-renders both plugins from the published checksums and fails if the committed payload differs, runs `claude plugin validate --strict`, and builds the ChatGPT directory ZIP as a run artifact. Merge it. The Codex repo marketplace (`codex plugin marketplace add stackql/stackql --sparse .agents/plugins --sparse packaging/openai-plugin`) serves the new pin as soon as the merge lands; nothing else to do for it.
 
 Branch from `main`, not from a fix branch used during the release. `packaging/**` is in the Build workflow's `paths-ignore`, so the PR runs `stdio-plugins`, the `mcp-packaging` validation, Lint and CodeQL only (about 25 minutes); the full Build matrix does not run.
+
+Steps 10 and 11 build from the local tree, so return to the merged `main` before them:
+
+```bash
+git switch main
+git pull --ff-only origin main
+```
 
 This step does not change the MCPB, PyPI, OCI or MCP Registry artefacts.
 
@@ -325,7 +345,7 @@ The push is idempotent and immutable: an existing `vX.Y.Z` tag with a different 
 
 ### 12. Assurance
 
-Manual, read-only. To check publication across all MCP distribution targets, including Windows ARM64 bundles, checksums, and registry pins, run:
+Manual, read-only, after step 11. One command checks every surface in the table at the top of this document:
 
 ```bash
 # from within a python venv created previously
@@ -333,7 +353,24 @@ Manual, read-only. To check publication across all MCP distribution targets, inc
 make check-published VERSION=1.2.1028
 ```
 
-Use the version being released; omit `VERSION` to check the latest release. The GitHub MCP Registry row can trail the registry publish by up to two hours. Two more `github-mcp` rows check that the entry carries the pinned `repository.id` and that its stored star count is within a small tolerance of the live repository count. The two vendor directories and Chocolatey are not probed: confirm the directories in their portals (platform.openai.com/plugins, claude.ai/directory/manage) and the package with `choco info stackql`.
+Use the version being released; omit `VERSION` to check the latest release. The output prints boxed tables, sized to the terminal: the passing rows first, then the rows to confirm in a vendor portal, then the failing rows at the end. The rows:
+
+| Row | Passes when | Step |
+| --- | --- | --- |
+| `release` | `vX.Y.Z` is GitHub's latest release and carries the 9 build assets, the 6 `.mcpb` bundles and a `.sha256` sidecar for each | 1 to 5 |
+| `proxy` | releases.stackql.io serves the 5 platform bundles for `X.Y.Z`, and `latest` serves `X.Y.Z` | 6 |
+| `oci`, `cargo`, `go`, `dotnet` | `X.Y.Z` is published and is the registry's latest | 5 |
+| `npm`, `pypi` | `X.Y.Z` is published and is the registry's latest | 7a, 7b |
+| `choco` | `stackql` `X.Y.Z` passed moderation and is the latest version | 6a |
+| `mcp-registry` | `X.Y.Z` is active and latest, and its packages and bundle checksums match the release | 8 |
+| `github-mcp` | the GitHub MCP Registry lists `X.Y.Z`, carries the pinned `repository.id`, and its star count is within a small tolerance of the live count | 8 |
+| `pins` | `main` carries `X.Y.Z` in the six manifests the pin PR stamps | 9 |
+| `codex` | `.agents/plugins/marketplace.json` on `main` lists the plugin, whose `server/platforms.json` on `main` pins `X.Y.Z` and the release checksums | 9 |
+| `chatgpt-dir` | portal row: confirm `stackql-plugin-X.Y.Z.zip` is approved and published at platform.openai.com/plugins | 10 |
+| `claude-mirror` | `stackql/stackql-claude-plugin` has tag `vX.Y.Z`, its `main` is at that tag, its files equal `packaging/claude-plugin` on `main`, and it carries plugin version `X.Y.Z` and the release checksums | 11 |
+| `claude-dir` | portal row: confirm `X.Y.Z` shows as published on the plugin's page at claude.ai/directory/manage | 11 |
+
+Neither vendor directory has a public read API for a listing's version, so the two portal rows name what to confirm in the portal and do not change the exit status. The release is fully published when every other row passes and both portals show `X.Y.Z` published. Two rows can trail their step: `github-mcp` by up to two hours after the registry publish, and `choco` stays at `Submitted` until the automated moderation checks pass, typically 1 to 2 hours after the step 6a push. Set `GH_TOKEN` (for example `GH_TOKEN=$(gh auth token)`) if a run hits the anonymous GitHub API limit of 60 calls an hour; a run makes 8.
 
 ### Credentials and access, by step
 
