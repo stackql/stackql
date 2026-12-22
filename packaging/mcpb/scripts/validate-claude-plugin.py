@@ -87,7 +87,9 @@ def validate_manifest() -> dict:
     for key in ("documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl"):
         require(HTTPS_RE.match(manifest.get(key, "")) is not None, f"{key} must be an https URL")
     icon = manifest.get("icon", "")
-    require(icon.startswith("./") and (PLUGIN_ROOT / icon).is_file(), "icon must be a ./-relative file in the plugin")
+    # The Anthropic directory expects the icon at .claude-plugin/icon.png (.jpg for a JPEG).
+    require(icon == "./.claude-plugin/icon.png" and (PLUGIN_ROOT / icon).is_file(),
+            "icon must be ./.claude-plugin/icon.png, a file in the plugin")
     require((PLUGIN_ROOT / icon).read_bytes() == ICON_SOURCE.read_bytes(),
             "icon differs from packaging/mcpb/assets/icon.png")
 

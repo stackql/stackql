@@ -20,7 +20,7 @@
     "iac",
     "devops"
   ],
-  "icon": "./icon.png",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://stackql.io/getting-started",
   "supportUrl": "https://stackql.io/support",
   "privacyPolicyUrl": "https://stackql.io/privacy",

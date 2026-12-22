@@ -240,7 +240,8 @@ fs.writeFileSync(process.env.DST, JSON.stringify(overlay, null, 2) + '\n');
 }
 
 render_claude_plugin() {
-  render_plugin_payload "$CLAUDE_PLUGIN_DIR" "icon.png"
+  # The Anthropic directory reads the icon from .claude-plugin/ only.
+  render_plugin_payload "$CLAUDE_PLUGIN_DIR" ".claude-plugin/icon.png"
   stamp_json_version "$CLAUDE_PLUGIN_DIR/.claude-plugin/plugin.json"
   echo "stamped $CLAUDE_PLUGIN_DIR (version $VERSION)"
 }
