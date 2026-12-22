@@ -93,11 +93,16 @@ seven checks with five warnings and one policy hold. None of them is a defect:
   and the icon from the listing.
 - "Local MCP server: not on claude.ai" and "Images and fonts passed without a
   code check" (`icon.png`): informational.
-- "Local MCP servers accepted only from Verified organizations": not refused
-  today, but the directory intends to accept servers that run on the user's
-  computer only from Verified organizations, and StackQL Studios is not one.
-  The docs describe no application ("Anthropic decides during review");
-  directory@anthropic.com was asked on 2026-11-05 how to become one.
+- "Local MCP servers accepted only from Verified organizations" and "Files
+  outside the allowed list or over the size limit accepted only from Verified
+  organizations" (`server/bin/stackql-mcp.js`): enforced since v1.2.1139
+  (2026-12-22), which directory policy refused for both. StackQL Studios is not
+  a Verified organization. The docs describe no application ("Anthropic decides
+  during review"); directory@anthropic.com was asked on 2026-11-05 how to become
+  one. Tracked in stackql#1034.
+- "Icon isn't at `.claude-plugin/icon.png`": the directory reads the icon from
+  `.claude-plugin/` only, so the plugin keeps it at `.claude-plugin/icon.png`
+  (`validate-claude-plugin.py` requires that path).
 - `classification` is filled in by the directory after submission. The portal
   mentions a `classification` block in `plugin.json` but the manifest reference
   does not document one, so it is left to the automatic fill.
