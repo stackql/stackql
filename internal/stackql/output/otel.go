@@ -82,12 +82,12 @@ var otelInvocationTraceID = sync.OnceValue(func() string {
 	return sink.OTelRandomID(otelTraceIDBytes)
 })
 
-// OTelWriter emits one OTLP/JSON LogsData per result row plus a completion
+// otelWriter emits one OTLP/JSON LogsData per result row plus a completion
 // record per statement, so a result set can be shipped as a timestamped
 // inventory snapshot. Every record of a statement shares the snapshot
 // instant, snapshot id and span id. When --otel.config names an exporter
 // the statement is also pushed there as a batch.
-type OTelWriter struct {
+type otelWriter struct {
 	errWriter  io.Writer
 	encoder    sink.Sink
 	startTime  time.Time
@@ -146,15 +146,15 @@ func newOTelOutputSink(writer io.Writer) sink.Sink {
 	return sink.NewMultiSink(out, exporter)
 }
 
-// NewOTelWriter returns the writer for one statement: query is the submitted
+// newOTelWriter returns the writer for one statement: query is the submitted
 // text and startTime the snapshot instant stamped on every record.
-func NewOTelWriter(writer io.Writer, errWriter io.Writer, query string, startTime time.Time) IOutputWriter {
+func newOTelWriter(writer io.Writer, errWriter io.Writer, query string, startTime time.Time) IOutputWriter {
 	if startTime.IsZero() {
 		startTime = time.Now()
 	}
 	statement := newOTelStatementContext(query)
 	queryHash := sha256.Sum256([]byte(strings.TrimSpace(query)))
-	return &OTelWriter{
+	return &otelWriter{
 		errWriter:  errWriter,
 		encoder:    sink.NewOTelSink(newOTelOutputSink(writer), otelResource(statement), otelScope()),
 		startTime:  startTime,
@@ -269,7 +269,7 @@ func otelCloudAttributes(providerName string, params map[string]string) []sink.O
 
 // contextAttributes are the stackql.* attributes common to every record of
 // the statement.
-func (ow *OTelWriter) contextAttributes() []sink.OTelAttribute {
+func (ow *otelWriter) contextAttributes() []sink.OTelAttribute {
 	return []sink.OTelAttribute{
 		sink.OTelString("stackql.snapshot.id", ow.snapshotID),
 		sink.OTelString("stackql.query", ow.query),
@@ -280,7 +280,7 @@ func (ow *OTelWriter) contextAttributes() []sink.OTelAttribute {
 	}
 }
 
-func (ow *OTelWriter) record(severity int, body string, attrs []sink.OTelAttribute) error {
+func (ow *otelWriter) record(severity int, body string, attrs []sink.OTelAttribute) error {
 	return ow.encoder.Record(context.Background(), otelRecordPayload{sink.OTelLogRecord{
 		Time:        ow.startTime,
 		Severity:    severity,
@@ -293,7 +293,7 @@ func (ow *OTelWriter) record(severity int, body string, attrs []sink.OTelAttribu
 // writeRow emits one row: the full row JSON as the body, scalar columns as
 // typed attributes, nested columns as JSON strings, plus the row's index and
 // a fingerprint of the canonical row JSON so drift is one comparison.
-func (ow *OTelWriter) writeRow(row map[string]interface{}, index int) error {
+func (ow *otelWriter) writeRow(row map[string]interface{}, index int) error {
 	body, err := json.Marshal(row)
 	if err != nil {
 		return err
@@ -310,7 +310,7 @@ func (ow *OTelWriter) writeRow(row map[string]interface{}, index int) error {
 
 // writeCompletion marks the snapshot whole; a zero-row statement still emits
 // it so an absent resource is visible as drift rather than as silence.
-func (ow *OTelWriter) writeCompletion(rows int) error {
+func (ow *otelWriter) writeCompletion(rows int) error {
 	body := "snapshot complete"
 	if ow.statement.provider != "" {
 		body += " " + strings.Join([]string{ow.statement.provider, ow.statement.service, ow.statement.resource}, ".")
@@ -326,7 +326,7 @@ func (ow *OTelWriter) writeCompletion(rows int) error {
 // close flushes the sinks so a configured exporter ships the statement's
 // batch; the failure is echoed to the error stream because the response
 // handler discards writer errors.
-func (ow *OTelWriter) close() error {
+func (ow *otelWriter) close() error {
 	if err := ow.encoder.Close(); err != nil {
 		_ = writeStderrError(ow.errWriter, err)
 		return err
@@ -334,7 +334,7 @@ func (ow *OTelWriter) close() error {
 	return nil
 }
 
-func (ow *OTelWriter) Write(res sqldata.ISQLResultStream) error {
+func (ow *otelWriter) Write(res sqldata.ISQLResultStream) error {
 	rows := 0
 	for {
 		r, err := res.Read()
@@ -361,7 +361,7 @@ func (ow *OTelWriter) Write(res sqldata.ISQLResultStream) error {
 	}
 }
 
-func (ow *OTelWriter) WriteError(err error, errorPresentation string) error {
+func (ow *otelWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(ow.errWriter, err)
 	}

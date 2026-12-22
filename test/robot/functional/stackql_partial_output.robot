@@ -10,6 +10,30 @@ CSV Retains Rows Before A Decode Failure      csv
 Text Retains Rows Before A Decode Failure     text
 Pretty Text Retains Rows Before A Decode Failure    pptext
 
+CSV Partial Results Before Writes Rows Preceding A Decode Failure
+    [Template]    Exec Writes Partial Results
+    csv    before    first-row
+
+Table Partial Results Before Writes Rows Preceding A Decode Failure
+    [Template]    Exec Writes Partial Results
+    table    before    first-row
+
+CSV Partial Results None Writes No Rows On A Decode Failure
+    [Template]    Exec Writes Partial Results
+    csv    none
+
+Table Partial Results None Writes No Rows On A Decode Failure
+    [Template]    Exec Writes Partial Results
+    table    none
+
+CSV Partial Results All Writes Rows Either Side Of A Decode Failure
+    [Template]    Exec Writes Partial Results
+    csv    all    first-row    third-row
+
+Table Partial Results All Writes Rows Either Side Of A Decode Failure
+    [Template]    Exec Writes Partial Results
+    table    all    first-row    third-row
+
 Dev Null Outfile Silences Query Results
     [Template]    NONE
     ${result}=    Run Stackql Exec Command No Errors
@@ -78,3 +102,32 @@ Exec Retains Row Before Decode Failure
     END
     Should Contain    ${result.stderr}    cannot convert
     Should Contain    ${result.stderr}    to Numeric
+
+Exec Writes Partial Results
+    [Arguments]    ${format}    ${partial}    @{expected_labels}
+    ${sql}=    Catenate
+    ...    CREATE TABLE output_partial_fixture (label TEXT, amount NUMERIC);
+    ...    INSERT INTO output_partial_fixture VALUES ('first-row', 17), ('second-row', 'invalid'), ('third-row', 23);
+    ...    SELECT label, amount FROM output_partial_fixture ORDER BY label;
+    ${result}=    Run Stackql Exec Command No Errors
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${EMPTY}
+    ...    {}
+    ...    ${sql}
+    ...    --output.partial\=${partial}
+    ...    stackql_output=${format}
+    ...    timeout=30s    on_timeout=terminate
+    Should Contain    ${result.stdout}    label
+    FOR    ${label}    IN    first-row    third-row
+        IF    $label in $expected_labels
+            Should Contain    ${result.stdout}    ${label}
+        ELSE
+            Should Not Contain    ${result.stdout}    ${label}
+        END
+    END
+    Should Not Contain    ${result.stdout}    second-row
+    Should Contain    ${result.stderr}    cannot convert
