@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -193,6 +194,53 @@ func TestTabularWritersPartialResults(t *testing.T) {
 					if strings.Contains(output, row) != slices.Contains(tc.rows, row) {
 						t.Errorf("row %q: want written = %t, got %q", row, slices.Contains(tc.rows, row), output)
 					}
+				}
+			})
+		}
+	}
+}
+
+func TestTabularWritersPartialNoneWithoutDecodeErrors(t *testing.T) {
+	failure := errors.New("later page failed")
+	for _, format := range []string{"table", "csv", "text", "pptext"} {
+		for _, tc := range []struct {
+			name    string
+			stream  sqldata.ISQLResultStream
+			rows    int
+			failure error
+		}{
+			{
+				name:   "complete",
+				stream: &batchedStream{batches: []sqldata.ISQLResult{newBatchResult(t, 0, 2), newBatchResult(t, 2, 2)}},
+				rows:   4,
+			},
+			{
+				name:    "read failure",
+				stream:  &partialTableStream{batch: newBatchResult(t, 0, 2), failure: failure},
+				failure: failure,
+			},
+		} {
+			t.Run(format+"/"+tc.name, func(t *testing.T) {
+				var output, stderr bytes.Buffer
+				writer, err := GetOutputWriter(&output, &stderr, internaldto.OutputContext{
+					RuntimeContext: dto.RuntimeCtx{OutputFormat: format, Delimiter: ",", PartialResults: "none"},
+					Result:         tc.stream,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writer.Write(tc.stream); !errors.Is(err, tc.failure) {
+					t.Fatalf("want error %v, got %v", tc.failure, err)
+				}
+				if !strings.Contains(output.String(), "id") {
+					t.Errorf("header missing: %q", output.String())
+				}
+				var want []string
+				for i := range tc.rows {
+					want = append(want, fmt.Sprintf("row-%d", i))
+				}
+				if got := regexp.MustCompile(`row-\d`).FindAllString(output.String(), -1); !slices.Equal(got, want) {
+					t.Errorf("want rows %v, got %v", want, got)
 				}
 			})
 		}
