@@ -195,6 +195,18 @@ def create_app() -> Flask:
     def cloudctl_delete():
         return _progress_event("DELETE")
 
+    @app.put("/arm/groups/<group_name>")
+    def arm_groups_put(group_name):
+        body = request.get_json(force=True, silent=True) or {}
+        return jsonify(
+            {
+                "id": f"/groups/{group_name}",
+                "name": group_name,
+                "location": body.get("location"),
+                "properties": {"provisioningState": "Succeeded"},
+            }
+        )
+
     @app.get("/casing/echo_strict")
     def casing_echo_strict_get():
         # Same echo semantics as /casing/echo; the spec-side difference is that
