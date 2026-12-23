@@ -164,10 +164,8 @@ def validate_review(review: dict) -> None:
             require(isinstance(case.get(key), str) and case[key].strip(),
                     f"negative test case {case.get('description')!r} needs {key}")
     demo = review.get("demo_recording_url")
-    if demo is None:
-        warn("review.demo_recording_url is not set; it is required before submitting for MCP review")
-    else:
-        require(HTTPS_RE.match(demo) is not None, "review.demo_recording_url must be an https URL")
+    require(demo is not None, "review.demo_recording_url must be set for MCP review submission")
+    require(HTTPS_RE.match(demo) is not None, "review.demo_recording_url must be an https URL")
     if "commerce" in review:
         require(isinstance(review["commerce"], bool), "review.commerce must be a boolean")
 
