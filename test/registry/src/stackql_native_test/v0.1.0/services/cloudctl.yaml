@@ -1,0 +1,117 @@
+openapi: 3.0.1
+servers:
+  - url: http://localhost:1070
+info:
+  version: v0.1.0
+  title: Cloud Control shaped mutations
+  description: |-
+    Mirrors awscc: request and response schemas are reached by $ref into
+    components/x-cloud-control-schemas and the resource has no select method
+    (omnisdk #116, #117). The flask mock answers with a ProgressEvent whose
+    ResourceModel echoes the received body.
+components:
+  x-cloud-control-schemas:
+    Identifier:
+      type: string
+    CreateResourceInput:
+      type: object
+      required: [DesiredState]
+      properties:
+        DesiredState:
+          type: string
+        TypeName:
+          type: string
+    DeleteResourceInput:
+      type: object
+      required: [Identifier]
+      properties:
+        Identifier:
+          $ref: '#/components/x-cloud-control-schemas/Identifier'
+        TypeName:
+          type: string
+    ProgressEvent:
+      type: object
+      properties:
+        ErrorCode:
+          type: string
+        Identifier:
+          type: string
+        Operation:
+          type: string
+        OperationStatus:
+          type: string
+        ResourceModel:
+          type: string
+    ProgressEventResponse:
+      type: object
+      properties:
+        ProgressEvent:
+          $ref: '#/components/x-cloud-control-schemas/ProgressEvent'
+  x-stackQL-resources:
+    vpcs:
+      id: stackql_native_test.cloudctl.vpcs
+      name: vpcs
+      title: VPCs (Cloud Control shape)
+      methods:
+        create_resource:
+          operation:
+            $ref: '#/paths/~1cloudctl~1create/post'
+          request:
+            mediaType: application/x-amz-json-1.0
+            base: '{"TypeName": "AWS::EC2::VPC"}'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.ProgressEvent
+        delete_resource:
+          operation:
+            $ref: '#/paths/~1cloudctl~1delete/post'
+          request:
+            mediaType: application/x-amz-json-1.0
+            base: '{"TypeName": "AWS::EC2::VPC"}'
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $.ProgressEvent
+      sqlVerbs:
+        insert:
+          - $ref: '#/components/x-stackQL-resources/vpcs/methods/create_resource'
+        delete:
+          - $ref: '#/components/x-stackQL-resources/vpcs/methods/delete_resource'
+paths:
+  /cloudctl/create:
+    post:
+      operationId: cloudctl/create/post
+      requestBody:
+        required: true
+        content:
+          application/x-amz-json-1.0:
+            schema:
+              $ref: '#/components/x-cloud-control-schemas/CreateResourceInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/x-cloud-control-schemas/ProgressEventResponse'
+      servers:
+        - url: http://localhost:1070
+  /cloudctl/delete:
+    post:
+      operationId: cloudctl/delete/post
+      requestBody:
+        required: true
+        content:
+          application/x-amz-json-1.0:
+            schema:
+              $ref: '#/components/x-cloud-control-schemas/DeleteResourceInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/x-cloud-control-schemas/ProgressEventResponse'
+      servers:
+        - url: http://localhost:1070

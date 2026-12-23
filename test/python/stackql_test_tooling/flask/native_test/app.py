@@ -167,6 +167,34 @@ def create_app() -> Flask:
     def coerce_purchase_post():
         return _coerce_echo("")
 
+    @app.put("/coerce/roles/<role_id>")
+    def coerce_roles_put(role_id):
+        return _coerce_echo(role_id)
+
+    # ---- Cloud Control shaped mutations (omnisdk #116 / #117) --------------
+
+    def _progress_event(operation):
+        body = request.get_json(force=True, silent=True) or {}
+        return jsonify(
+            {
+                "ProgressEvent": {
+                    "ErrorCode": "",
+                    "Identifier": body.get("Identifier", "vpc-1"),
+                    "Operation": operation,
+                    "OperationStatus": "IN_PROGRESS",
+                    "ResourceModel": request.get_data(as_text=True),
+                }
+            }
+        )
+
+    @app.post("/cloudctl/create")
+    def cloudctl_create():
+        return _progress_event("CREATE")
+
+    @app.post("/cloudctl/delete")
+    def cloudctl_delete():
+        return _progress_event("DELETE")
+
     @app.get("/casing/echo_strict")
     def casing_echo_strict_get():
         # Same echo semantics as /casing/echo; the spec-side difference is that
