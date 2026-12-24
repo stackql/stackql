@@ -96,16 +96,12 @@ For Step 3:
 
 ## CI release flow (GitHub Actions)
 
-The primary release path. The stackql release being packaged is pinned in [release.yaml](release.yaml) as `stackql_release: vX.Y.Z`, which is the single source of truth for local `make` defaults, PR CI, and tag publishing.
+The [mcp-packaging workflow](../../.github/workflows/mcp-packaging.yml) handles both validation and publication.
 
-The sequence:
-
-1. **Upstream release happens** - `stackql/stackql` publishes `vX.Y.Z` with the core assets (per-arch zips and the notarised `.pkg`).
-2. **PR bumps the pin** - raise a PR to main changing `stackql_release` in `release.yaml`. [ci.yml](.github/workflows/ci.yml) builds all five bundles against the real release assets and runs the deterministic smoke test on a native runner per platform (`ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, `macos-latest` - the darwin slice runs `pkgutil` on the macos runner). A green PR means the bundles build and the embedded binaries speak MCP.
-3. **Merge to main** - nothing is published yet.
-4. **Push the matching tag** - `git tag vX.Y.Z && git push origin vX.Y.Z`. [publish.yml](.github/workflows/publish.yml) fails fast if the tag does not exactly match `release.yaml`, rebuilds and re-tests everything, then uploads the `.mcpb` + `.sha256` files not yet on the `stackql/stackql` `vX.Y.Z` release via `make publish` (existing assets are skipped: immutable once pinned).
-
-To re-publish the pinned release without moving the tag (e.g. after enabling signing secrets), run the publish workflow from the Actions tab (`workflow_dispatch`); the `confirm_release` input must be typed exactly as pinned in `release.yaml` (e.g. `v0.10.500`). It runs from current main; assets already on the release are skipped (immutable once pinned - `make publish FORCE=1` locally is the only way to overwrite, and only for a release nothing has pinned yet).
+1. Pull requests touching `packaging/**` or the workflow file validate against the latest release. Merging a packaging change does not publish bundles.
+2. Create the target StackQL release and attach its signed assets, including the signed Windows executable and notarised macOS package. Pushing the tag alone does not start packaging.
+3. Run `mcp-packaging` manually with the release version **without** the leading `v` (for example, `0.10.550`). Wait for the workflow to complete and verify the release assets.
+4. Complete the separate PyPI publication before running the [MCP Registry workflow](../../.github/workflows/mcp-registry-publish.yml). The registry checks the published package versions.
 
 **If the MCP Registry entry was already published, a re-publish breaks its SHA pins.** Rebuilt bundles have new SHA-256s, and registry versions are immutable (`cannot publish duplicate version`). Recovery, after the new assets land:
 
