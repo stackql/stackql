@@ -316,9 +316,9 @@ Manual, from the merged pin PR. The listing is a Skills-only upload of the plugi
 One-time setup (tracked in stackql#893 and stackql.io#305):
 
 - The submitting organization is allowlisted for local MCP submissions by the OpenAI representative: send them the platform organization ID (platform.openai.com > Settings > Organization > General, the `org-` value; sent 2026-11-05). Business verification is completed by an owner on the same page (Verify organization); submitters other than owners hold **Apps Management Write** (Settings > Organization > Members).
-- Upload the first ZIP as soon as the allowlist lands, before the recording exists, to read the validator: `mcp_configuration_excluded` on the MCPs tab means the organization is not allowlisted yet (wait, do not strip the MCP configuration); the demo recording warning is expected until it is set.
+- Upload the first ZIP as soon as the allowlist lands to read the validator: `mcp_configuration_excluded` on the MCPs tab means the organization is not allowlisted yet (wait, do not strip the MCP configuration).
 - `https://stackql.io/terms` and `https://stackql.io/support` are live alongside `/privacy` and `/docs`; the manifest points at all four.
-- `review.demo_recording_url` in `packaging/openai-plugin/plugins/stackql/plugin.json` points at a reviewer-accessible recording of the eight test cases (`validate.py` warns while it is unset); the five positive and three negative cases are already in the manifest.
+- `review.demo_recording_url` in `packaging/openai-plugin/plugins/stackql/plugin.json` is optional: OpenAI waived the eight-case recording for this purely local plugin (2026-12-24). `validate.py` only checks that it is an https URL when set; the five positive and three negative cases in the manifest are still required.
 - If the portal asks for domain verification, host the exact token at `https://stackql.io/.well-known/openai-apps-challenge` as plain text.
 
 Per release:
