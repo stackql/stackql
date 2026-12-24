@@ -164,8 +164,9 @@ def validate_review(review: dict) -> None:
             require(isinstance(case.get(key), str) and case[key].strip(),
                     f"negative test case {case.get('description')!r} needs {key}")
     demo = review.get("demo_recording_url")
-    require(demo is not None, "review.demo_recording_url must be set for MCP review submission")
-    require(HTTPS_RE.match(demo) is not None, "review.demo_recording_url must be an https URL")
+    # Optional: OpenAI waived the recording for this local-only plugin (2026-12-24).
+    if demo is not None:
+        require(HTTPS_RE.match(demo) is not None, "review.demo_recording_url must be an https URL")
     if "commerce" in review:
         require(isinstance(review["commerce"], bool), "review.commerce must be a boolean")
 

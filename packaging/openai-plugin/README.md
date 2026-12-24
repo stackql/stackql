@@ -96,8 +96,9 @@ python packaging/openai-plugin/scripts/build-zip.py --check packaging/openai-plu
 URLs, onboarding skill), the ZIP content policy (no hooks, app references,
 reviewer credentials or package installs) and the single-source invariants
 (launcher and skill byte-equal to their sources, every version equal to
-`packaging/mcpb/npm/package.json`). It warns while
-`review.demo_recording_url` is unset; set it before submitting for review.
+`packaging/mcpb/npm/package.json`). `review.demo_recording_url` is optional
+(OpenAI waived the recording for this local-only plugin); when set it must be
+an https URL.
 The smoke test drives the launcher over stdio: MCP initialization, tool
 discovery, provider download and a provider query; set `STACKQL_MCP_BIN` to a
 built binary to skip the download.
@@ -105,4 +106,4 @@ built binary to skip the download.
 The `stdio-plugins` workflow runs all of this on Linux, macOS, Windows x64 and
 Windows ARM64, re-renders the plugin from the published checksums to prove the
 committed pins, and uploads the ZIP as a run artifact. Directory submission is
-manual: docs/stackql_release_process.md step 11.
+manual: docs/stackql_release_process.md step 10.
