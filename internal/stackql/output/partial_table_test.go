@@ -206,13 +206,13 @@ func TestTabularWritersPartialNoneWithoutDecodeErrors(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
 			stream  sqldata.ISQLResultStream
-			rows    int
+			rows    []string
 			failure error
 		}{
 			{
 				name:   "complete",
 				stream: &batchedStream{batches: []sqldata.ISQLResult{newBatchResult(t, 0, 2), newBatchResult(t, 2, 2)}},
-				rows:   4,
+				rows:   []string{"row-0", "row-1", "row-2", "row-3"},
 			},
 			{
 				name:    "read failure",
@@ -235,12 +235,8 @@ func TestTabularWritersPartialNoneWithoutDecodeErrors(t *testing.T) {
 				if !strings.Contains(output.String(), "id") {
 					t.Errorf("header missing: %q", output.String())
 				}
-				var want []string
-				for i := range tc.rows {
-					want = append(want, fmt.Sprintf("row-%d", i))
-				}
-				if got := regexp.MustCompile(`row-\d`).FindAllString(output.String(), -1); !slices.Equal(got, want) {
-					t.Errorf("want rows %v, got %v", want, got)
+				if got := regexp.MustCompile(`row-\d`).FindAllString(output.String(), -1); !slices.Equal(got, tc.rows) {
+					t.Errorf("want rows %v, got %v", tc.rows, got)
 				}
 			})
 		}
