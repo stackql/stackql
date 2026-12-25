@@ -165,6 +165,13 @@ Legacy JSONNET Templated Infile Filtered Services
     ...    stackql_delimiter=;
     ...    stackql_i=${INPUT_ROOT}${/}jsonnet-templated-show-services-extended-filtered.iql
 
+Legacy Two JSON Declaration Blocks Infile
+    Legacy Exec Should Contain
+    ...    ${EMPTY}
+    ...    alpha-beta
+    ...    stackql_output=csv
+    ...    stackql_i=${INPUT_ROOT}${/}json-two-blocks-offline-select.iql
+
 Legacy External JSON Context Infile Filtered Services
     Legacy Exec Should Contain
     ...    ${EMPTY}
