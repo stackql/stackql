@@ -1442,12 +1442,12 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
 
   @keyword
   def should_stackql_exec_inline_exit_with_status(
-    self, 
-    stackql_exe :str, 
+    self,
+    stackql_exe :str,
     okta_secret_str :str,
     github_secret_str :str,
     k8s_secret_str :str,
-    registry_cfg :RegistryCfg, 
+    registry_cfg :RegistryCfg,
     auth_cfg_str :str,
     sql_backend_cfg_str :str,
     query :str,
@@ -1457,12 +1457,12 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
     **cfg
   ):
     result = self._run_stackql_exec_command(
-      stackql_exe, 
+      stackql_exe,
       okta_secret_str,
       github_secret_str,
       k8s_secret_str,
-      registry_cfg, 
-      auth_cfg_str, 
+      registry_cfg,
+      auth_cfg_str,
       sql_backend_cfg_str,
       query,
       *args,

@@ -1,0 +1,17 @@
+<<<json
+
+{
+  "first": "alpha"
+}
+
+>>>
+
+<<<json
+
+{
+  "second": "beta"
+}
+
+>>>
+
+SELECT '{{ .first }}-{{ .second }}' AS value;

@@ -37,6 +37,7 @@ type RuntimeCtx struct {
 	OutfilePath                  string
 	ErrfilePath                  string
 	OutputFormat                 string
+	PartialResults               string
 	ApplicationFilesRootPath     string
 	ApplicationFilesRootPathMode uint32
 	PGSrvAddress                 string
@@ -186,6 +187,8 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		rc.ErrfilePath = val
 	case OutputFormatKey:
 		rc.OutputFormat = val
+	case PartialResultsKey:
+		rc.PartialResults = val
 	case ApplicationFilesRootPathKey:
 		rc.ApplicationFilesRootPath = val
 	case ApplicationFilesRootPathModeKey:
@@ -264,6 +267,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		OutfilePath:                  rc.OutfilePath,
 		ErrfilePath:                  rc.ErrfilePath,
 		OutputFormat:                 rc.OutputFormat,
+		PartialResults:               rc.PartialResults,
 		ApplicationFilesRootPath:     rc.ApplicationFilesRootPath,
 		ApplicationFilesRootPathMode: rc.ApplicationFilesRootPathMode,
 		PGSrvAddress:                 rc.PGSrvAddress,

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +93,7 @@ func TestCSVWriterRetainsEarlierChunksOnUndecodableChunk(t *testing.T) {
 	column := sqldata.NewSQLColumn(table, "id", 0, 25, 1024, 0, "TextFormat")
 	cols := []sqldata.ISQLColumn{column}
 	good := sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"one"})})
-	// two values for a single column: tabulateResults fails on this chunk
+	// two values for a single column: decoding fails on this chunk
 	bad := sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"x", "y"})})
 	stream := &batchedStream{batches: []sqldata.ISQLResult{good, bad}}
 	var output, stderr bytes.Buffer
@@ -112,7 +114,7 @@ func TestTableWriterRetainsEarlierChunksOnUndecodableChunk(t *testing.T) {
 	column := sqldata.NewSQLColumn(table, "id", 0, 25, 1024, 0, "TextFormat")
 	cols := []sqldata.ISQLColumn{column}
 	good := sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"one"})})
-	// two values for a single column: tabulateResults fails on this chunk
+	// two values for a single column: decoding fails on this chunk
 	bad := sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"x", "y"})})
 	stream := &batchedStream{batches: []sqldata.ISQLResult{good, bad}}
 	var output, stderr bytes.Buffer
@@ -169,5 +171,111 @@ func TestTextWritersRetainRowsBeforeUndecodableRow(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestTabularWritersPartialResults(t *testing.T) {
+	for _, tc := range []struct {
+		partial string
+		rows    []string
+	}{
+		{partial: "", rows: []string{"one", "three"}},
+		{partial: "before", rows: []string{"one"}},
+		{partial: "none"},
+		{partial: "all", rows: []string{"one", "three"}},
+	} {
+		for _, format := range []string{"table", "csv", "text", "pptext"} {
+			t.Run(fmt.Sprintf("%s/%s", tc.partial, format), func(t *testing.T) {
+				output := writePartialResults(t, format, tc.partial)
+				if !strings.Contains(output, "id") {
+					t.Errorf("header missing: %q", output)
+				}
+				for _, row := range []string{"one", "three"} {
+					if strings.Contains(output, row) != slices.Contains(tc.rows, row) {
+						t.Errorf("row %q: want written = %t, got %q", row, slices.Contains(tc.rows, row), output)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestTabularWritersPartialNoneWithoutDecodeErrors(t *testing.T) {
+	failure := errors.New("later page failed")
+	for _, format := range []string{"table", "csv", "text", "pptext"} {
+		for _, tc := range []struct {
+			name    string
+			stream  sqldata.ISQLResultStream
+			rows    []string
+			failure error
+		}{
+			{
+				name:   "complete",
+				stream: &batchedStream{batches: []sqldata.ISQLResult{newBatchResult(t, 0, 2), newBatchResult(t, 2, 2)}},
+				rows:   []string{"row-0", "row-1", "row-2", "row-3"},
+			},
+			{
+				name:    "read failure",
+				stream:  &partialTableStream{batch: newBatchResult(t, 0, 2), failure: failure},
+				failure: failure,
+			},
+		} {
+			t.Run(format+"/"+tc.name, func(t *testing.T) {
+				var output, stderr bytes.Buffer
+				writer, err := GetOutputWriter(&output, &stderr, internaldto.OutputContext{
+					RuntimeContext: dto.RuntimeCtx{OutputFormat: format, Delimiter: ",", PartialResults: "none"},
+					Result:         tc.stream,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writer.Write(tc.stream); !errors.Is(err, tc.failure) {
+					t.Fatalf("want error %v, got %v", tc.failure, err)
+				}
+				if !strings.Contains(output.String(), "id") {
+					t.Errorf("header missing: %q", output.String())
+				}
+				if got := regexp.MustCompile(`row-\d`).FindAllString(output.String(), -1); !slices.Equal(got, tc.rows) {
+					t.Errorf("want rows %v, got %v", tc.rows, got)
+				}
+			})
+		}
+	}
+}
+
+// writePartialResults writes rows "one", an undecodable row and, in a later
+// batch, "three".
+func writePartialResults(t *testing.T, format, partial string) string {
+	t.Helper()
+	table := sqldata.NewSQLTable(0, "partial")
+	column := sqldata.NewSQLColumn(table, "id", 0, 25, 1024, 0, "TextFormat")
+	cols := []sqldata.ISQLColumn{column}
+	stream := &batchedStream{batches: []sqldata.ISQLResult{
+		sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{
+			sqldata.NewSQLRow([]interface{}{"one"}),
+			sqldata.NewSQLRow([]interface{}{"x", "y"}),
+		}),
+		sqldata.NewSQLResult(cols, 1, 0, []sqldata.ISQLRow{sqldata.NewSQLRow([]interface{}{"three"})}),
+	}}
+	var output, stderr bytes.Buffer
+	writer, err := GetOutputWriter(&output, &stderr, internaldto.OutputContext{
+		RuntimeContext: dto.RuntimeCtx{OutputFormat: format, Delimiter: ",", PartialResults: partial},
+		Result:         stream,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Write(stream); err == nil || !strings.Contains(err.Error(), "row length != column count") {
+		t.Fatalf("expected decode error for malformed row, got %v", err)
+	}
+	return output.String()
+}
+
+func TestGetOutputWriterRejectsUnknownPartialResults(t *testing.T) {
+	_, err := GetOutputWriter(&bytes.Buffer{}, &bytes.Buffer{}, internaldto.OutputContext{
+		RuntimeContext: dto.RuntimeCtx{OutputFormat: "csv", PartialResults: "some"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "'some'") {
+		t.Fatalf("expected unsupported setting error, got %v", err)
 	}
 }
