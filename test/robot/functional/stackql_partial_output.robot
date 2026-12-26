@@ -1,14 +1,14 @@
 *** Settings ***
-Documentation     StackQL exec retains decoded rows when a later row fails output decoding.
+Documentation     StackQL exec retains decoded rows when another row fails output decoding.
 Resource          ${CURDIR}/stackql.resource
 Test Teardown     Stackql Per Test Teardown
-Test Template     Exec Retains Row Before Decode Failure
+Test Template     Exec Retains Rows Around Decode Failure
 
 *** Test Cases ***                            OUTPUT FORMAT
-Table Retains Rows Before A Decode Failure    table
-CSV Retains Rows Before A Decode Failure      csv
-Text Retains Rows Before A Decode Failure     text
-Pretty Text Retains Rows Before A Decode Failure    pptext
+Table Retains Rows Around A Decode Failure    table
+CSV Retains Rows Around A Decode Failure      csv
+Text Retains Rows Around A Decode Failure     text
+Pretty Text Retains Rows Around A Decode Failure    pptext
 
 CSV Partial Results Before Writes Rows Preceding A Decode Failure
     [Template]    Exec Writes Partial Results
@@ -75,12 +75,12 @@ Run Exec With Errfile
     ...    timeout=120s    on_timeout=terminate
     RETURN    ${result}
 
-Exec Retains Row Before Decode Failure
+Exec Retains Rows Around Decode Failure
     [Arguments]    ${format}
     # SQLite's numeric affinity permits the invalid text value to reach the output writer.
     ${sql}=    Catenate
     ...    CREATE TABLE output_decode_fixture (label TEXT, amount NUMERIC);
-    ...    INSERT INTO output_decode_fixture VALUES ('first-row', 17), ('second-row', 'invalid');
+    ...    INSERT INTO output_decode_fixture VALUES ('first-row', 17), ('second-row', 'invalid'), ('third-row', 23);
     ...    SELECT label, amount FROM output_decode_fixture ORDER BY label;
     ${result}=    Run Stackql Exec Command No Errors
     ...    ${STACKQL_EXE}
@@ -96,9 +96,10 @@ Exec Retains Row Before Decode Failure
     IF    $format == 'table'
         Should Match Regexp    ${result.stdout}    (?m)^\\| +label +\\| +amount +\\|$
         Should Match Regexp    ${result.stdout}    (?m)^\\| +first-row +\\| +17 +\\|$
+        Should Match Regexp    ${result.stdout}    (?m)^\\| +third-row +\\| +23 +\\|$
         Should Not Contain    ${result.stdout}    second-row
     ELSE
-        Should Be Equal    ${result.stdout}    label,amount\nfirst-row,17
+        Should Be Equal    ${result.stdout}    label,amount\nfirst-row,17\nthird-row,23
     END
     Should Contain    ${result.stderr}    cannot convert
     Should Contain    ${result.stderr}    to Numeric

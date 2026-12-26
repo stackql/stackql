@@ -28,9 +28,9 @@ const (
 
 // Rows written by the tabular writers when a row cannot be decoded.
 const (
+	partialAll    string = "all"    // every row that decodes
 	partialBefore string = "before" // rows that precede it
 	partialNone   string = "none"   // no rows
-	partialAll    string = "all"    // every row that decodes
 )
 
 type IOutputWriter interface {
@@ -76,12 +76,12 @@ func newTabularOutputWriter(
 	partial := outputCtx.RuntimeContext.PartialResults
 	switch partial {
 	case "":
-		partial = partialBefore
-	case partialBefore, partialNone, partialAll:
+		partial = partialAll
+	case partialAll, partialBefore, partialNone:
 	default:
 		return nil, fmt.Errorf(
 			"unsupported partial results setting = '%s', must be one of (%s | %s | %s)",
-			partial, partialBefore, partialNone, partialAll)
+			partial, partialAll, partialBefore, partialNone)
 	}
 	tw := tabularWriter{
 		ci:        pgtype.NewConnInfo(),

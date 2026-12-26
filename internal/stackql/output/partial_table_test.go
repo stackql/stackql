@@ -179,7 +179,7 @@ func TestTabularWritersPartialResults(t *testing.T) {
 		partial string
 		rows    []string
 	}{
-		{partial: "", rows: []string{"one"}},
+		{partial: "", rows: []string{"one", "three"}},
 		{partial: "before", rows: []string{"one"}},
 		{partial: "none"},
 		{partial: "all", rows: []string{"one", "three"}},

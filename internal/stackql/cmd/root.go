@@ -243,7 +243,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.DryRunFlag, dto.DryRunFlagKey, false, "dryrun flag; preprocessor only will run and output returned")
 	rootCmd.PersistentFlags().BoolVarP(&runtimeCtx.CSVHeadersDisable, dto.CSVHeadersDisableKey, "H", false, "Disable CSV headers flag")
 	rootCmd.PersistentFlags().StringVarP(&runtimeCtx.OutputFormat, dto.OutputFormatKey, "o", "table", "Output format, must be (json | jsonl | table | csv | text | otel)")
-	rootCmd.PersistentFlags().StringVar(&runtimeCtx.PartialResults, dto.PartialResultsKey, "before", "Rows written by table, csv and text output when a row cannot be decoded, must be (before | none | all)")
+	rootCmd.PersistentFlags().StringVar(&runtimeCtx.PartialResults, dto.PartialResultsKey, "all", "Rows written by table, csv and text output when a row cannot be decoded, must be (all | before | none)")
 	rootCmd.PersistentFlags().StringVarP(&runtimeCtx.OutfilePath, dto.OutfilePathKey, "f", "stdout", "Output file into which results are written")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.ErrfilePath, dto.ErrfilePathKey, "stderr", "Destination for diagnostics (stderr, stdout, /dev/null, or a file)")
 	rootCmd.PersistentFlags().StringVarP(&runtimeCtx.InfilePath, dto.InfilePathKey, "i", "stdin", "Input file from which queries are read")
