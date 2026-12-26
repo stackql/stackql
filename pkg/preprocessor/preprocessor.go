@@ -141,6 +141,9 @@ type Preprocessor struct {
 }
 
 func (pp *Preprocessor) inferBlock(block []byte, filename string, varList []string) (*DeclarationBlock, error) {
+	if len(block) == 0 {
+		return nil, fmt.Errorf("declaration block empty, cannot preprocess input")
+	}
 	var typeStr string
 	var i int
 	for j, b := range block {
@@ -200,30 +203,32 @@ func (pp *Preprocessor) Prepare(infile io.Reader, infileName string, varList []s
 		return nil, err
 	}
 	i := 0
-	var blockTermIdx int
-	blockIdx := bytes.Index(inContents, pp.declarationBlockStartToken)
-	for blockIdx > -1 {
-		outContents = append(outContents, inContents[i:blockIdx]...)
-		blockTermIdx = bytes.Index(inContents, pp.declarationBlockEndToken)
-		if blockTermIdx < 0 {
-			return nil, fmt.Errorf("declaration block unclosed, cannot preprocess input")
+	for {
+		blockRelIdx := bytes.Index(inContents[i:], pp.declarationBlockStartToken)
+		if blockRelIdx < 0 {
+			break
 		}
-		i = blockTermIdx + len(pp.declarationBlockEndToken)
-		startIdx := blockIdx + len(pp.declarationBlockStartToken)
-		if startIdx > blockTermIdx {
+		blockIdx := i + blockRelIdx
+		if bytes.Index(inContents[i:blockIdx], pp.declarationBlockEndToken) > -1 {
 			return nil, fmt.Errorf("declaration block delimiters improperly placed")
 		}
-		var db *DeclarationBlock
-		db, err = pp.inferBlock(inContents[startIdx:blockTermIdx], infileName, varList)
-		if err != nil {
-			return nil, err
+		outContents = append(outContents, inContents[i:blockIdx]...)
+		startIdx := blockIdx + len(pp.declarationBlockStartToken)
+		blockTermRelIdx := bytes.Index(inContents[startIdx:], pp.declarationBlockEndToken)
+		if blockTermRelIdx < 0 {
+			return nil, fmt.Errorf("declaration block unclosed, cannot preprocess input")
+		}
+		blockTermIdx := startIdx + blockTermRelIdx
+		db, dbErr := pp.inferBlock(inContents[startIdx:blockTermIdx], infileName, varList)
+		if dbErr != nil {
+			return nil, dbErr
 		}
 		declarationBlocks = append(declarationBlocks, *db)
-		blockIdx = bytes.Index(inContents[i:], pp.declarationBlockStartToken)
+		i = blockTermIdx + len(pp.declarationBlockEndToken)
 	}
 	outContents = append(outContents, inContents[i:]...)
 	pp.mergeContents(declarationBlocks)
-	return bytes.NewReader(outContents), err
+	return bytes.NewReader(outContents), nil
 }
 
 func (pp *Preprocessor) PrepareExternal(
