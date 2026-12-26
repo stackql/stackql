@@ -1,0 +1,70 @@
+openapi: 3.0.1
+servers:
+  - url: http://localhost:1070
+info:
+  version: v0.1.0
+  title: ARM shaped mutations
+  description: |-
+    Mirrors an azure PUT: the response nests provisioningState in properties
+    (omnisdk #117). The flask mock answers with the created group.
+components:
+  schemas:
+    Group:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        location:
+          type: string
+        properties:
+          type: object
+          properties:
+            provisioningState:
+              type: string
+  x-stackQL-resources:
+    groups:
+      id: stackql_native_test.arm.groups
+      name: groups
+      title: Groups (ARM shape)
+      methods:
+        create_or_update:
+          operation:
+            $ref: '#/paths/~1arm~1groups~1{group_name}/put'
+          request:
+            mediaType: application/json
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+      sqlVerbs:
+        insert:
+          - $ref: '#/components/x-stackQL-resources/groups/methods/create_or_update'
+paths:
+  /arm/groups/{group_name}:
+    put:
+      operationId: arm/groups/put
+      parameters:
+        - name: group_name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                location:
+                  type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+      servers:
+        - url: http://localhost:1070

@@ -105,5 +105,23 @@ providerServices:
       $ref: stackql_native_test/v0.1.0/services/coerce.yaml
     title: Request body coercion
     version: v0.1.0
+  cloudctl:
+    description: Cloud Control shaped mutations via x-cloud-control-schemas.
+    id: cloudctl:v0.1.0
+    name: cloudctl
+    preferred: true
+    service:
+      $ref: stackql_native_test/v0.1.0/services/cloudctl.yaml
+    title: Cloud Control shaped mutations
+    version: v0.1.0
+  arm:
+    description: ARM shaped mutations with a nested response field.
+    id: arm:v0.1.0
+    name: arm
+    preferred: true
+    service:
+      $ref: stackql_native_test/v0.1.0/services/arm.yaml
+    title: ARM shaped mutations
+    version: v0.1.0
 servers: []
 version: v0.1.0
