@@ -49,6 +49,7 @@ const (
 	OutfilePathKey                  string = "outfile"
 	ErrfilePathKey                  string = "errfile"
 	OutputFormatKey                 string = "output"
+	PartialResultsKey               string = "output.partial"
 	ApplicationFilesRootPathKey     string = "approot"
 	ApplicationFilesRootPathModeKey string = "approotfilemode"
 	PgSrvAddressKey                 string = "pgsrv.address"

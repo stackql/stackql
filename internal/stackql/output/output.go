@@ -15,7 +15,6 @@ import (
 	"github.com/stackql/stackql/internal/stackql/constants"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 	"github.com/stackql/stackql/internal/stackql/iqlutil"
-	"github.com/stackql/stackql/internal/stackql/logging"
 	"github.com/stackql/stackql/internal/stackql/psqlwire"
 
 	"github.com/olekukonko/tablewriter"
@@ -25,6 +24,13 @@ import (
 const (
 	errorKey               string = "error"
 	stderrPressentationStr string = "stderr"
+)
+
+// Rows written by the tabular writers when a row cannot be decoded.
+const (
+	partialAll    string = "all"    // every row that decodes
+	partialBefore string = "before" // rows that precede it
+	partialNone   string = "none"   // no rows
 )
 
 type IOutputWriter interface {
@@ -45,68 +51,61 @@ func GetOutputWriter(
 	if errWriter == nil {
 		errWriter = os.Stdout
 	}
-	ci := pgtype.NewConnInfo()
-	switch strings.ToLower(outputCtx.RuntimeContext.OutputFormat) {
+	format := strings.ToLower(outputCtx.RuntimeContext.OutputFormat)
+	switch format {
 	case constants.JSONStr:
-		jsonWriter := NewJSONWriter(writer, errWriter)
-		return jsonWriter, nil
+		return newJSONWriter(writer, errWriter), nil
 	case "jsonl", "ndjson":
-		jsonlWriter := NewJSONLWriter(writer, errWriter)
-		return jsonlWriter, nil
+		return newJSONLWriter(writer, errWriter), nil
 	case otelFormatStr:
-		return NewOTelWriter(writer, errWriter, outputCtx.Query, outputCtx.StartTime), nil
-	case constants.TableStr:
-		tablewriter := TableWriter{
-			AbstractTabularWriter{
-				ci:        ci,
-				outputCtx: outputCtx,
-			},
-			writer,
-			errWriter,
-		}
-		return &tablewriter, nil
-	case constants.CSVStr:
-		csvwriter := CSVWriter{
-			AbstractTabularWriter{
-				ci:        ci,
-				outputCtx: outputCtx,
-			},
-			writer,
-			errWriter,
-		}
-		return &csvwriter, nil
-	case constants.TextStr:
-		rawWriter := RawWriter{
-			AbstractTabularWriter{
-				ci:        ci,
-				outputCtx: outputCtx,
-			},
-			writer,
-			errWriter,
-		}
-		return &rawWriter, nil
-	case constants.PrettyTextStr:
-		prettyWriter := PrettyWriter{
-			AbstractTabularWriter{
-				ci:        ci,
-				outputCtx: outputCtx,
-			},
-			writer,
-			errWriter,
-		}
-		return &prettyWriter, nil
+		return newOTelWriter(writer, errWriter, outputCtx.Query, outputCtx.StartTime), nil
+	case constants.TableStr, constants.CSVStr, constants.TextStr, constants.PrettyTextStr:
+		return newTabularOutputWriter(format, writer, errWriter, outputCtx)
 	}
 	return nil, fmt.Errorf(
 		"unable to create output writer for output format = '%s'",
 		outputCtx.RuntimeContext.OutputFormat)
 }
 
-type JSONWriter struct {
+func newTabularOutputWriter(
+	format string,
+	writer io.Writer,
+	errWriter io.Writer,
+	outputCtx internaldto.OutputContext,
+) (IOutputWriter, error) {
+	partial := outputCtx.RuntimeContext.PartialResults
+	switch partial {
+	case "":
+		partial = partialAll
+	case partialAll, partialBefore, partialNone:
+	default:
+		return nil, fmt.Errorf(
+			"unsupported partial results setting = '%s', must be one of (%s | %s | %s)",
+			partial, partialAll, partialBefore, partialNone)
+	}
+	tw := tabularWriter{
+		ci:        pgtype.NewConnInfo(),
+		outputCtx: outputCtx,
+		partial:   partial,
+	}
+	switch format {
+	case constants.TableStr:
+		return &tableWriter{tw, writer, errWriter}, nil
+	case constants.CSVStr:
+		return &csvWriter{tw, writer, errWriter}, nil
+	case constants.TextStr:
+		return &rawWriter{tw, writer, errWriter}, nil
+	default:
+		return &prettyWriter{tw, writer, errWriter}, nil
+	}
+}
+
+type jsonWriter struct {
 	writer    io.Writer
 	errWriter io.Writer
 }
 
-type JSONLWriter struct {
+type jsonlWriter struct {
 	writer    io.Writer
 	errWriter io.Writer
 }
@@ -115,45 +114,46 @@ type writeFlusher interface {
 	Flush() error
 }
 
-func NewJSONWriter(writer io.Writer, errWriter io.Writer) IOutputWriter {
-	return &JSONWriter{
+func newJSONWriter(writer io.Writer, errWriter io.Writer) IOutputWriter {
+	return &jsonWriter{
 		writer:    writer,
 		errWriter: errWriter,
 	}
 }
 
-func NewJSONLWriter(writer io.Writer, errWriter io.Writer) IOutputWriter {
-	return &JSONLWriter{
+func newJSONLWriter(writer io.Writer, errWriter io.Writer) IOutputWriter {
+	return &jsonlWriter{
 		writer:    writer,
 		errWriter: errWriter,
 	}
 }
 
-type AbstractTabularWriter struct {
+type tabularWriter struct {
 	ci        *pgtype.ConnInfo
 	outputCtx internaldto.OutputContext
+	partial   string
 }
 
-type TableWriter struct {
-	AbstractTabularWriter
+type tableWriter struct {
+	tabularWriter
 	writer    io.Writer
 	errWriter io.Writer
 }
 
-type CSVWriter struct {
-	AbstractTabularWriter
+type csvWriter struct {
+	tabularWriter
 	writer    io.Writer
 	errWriter io.Writer
 }
 
-type RawWriter struct {
-	AbstractTabularWriter
+type rawWriter struct {
+	tabularWriter
 	writer    io.Writer
 	errWriter io.Writer
 }
 
-type PrettyWriter struct {
-	AbstractTabularWriter
+type prettyWriter struct {
+	tabularWriter
 	writer    io.Writer
 	errWriter io.Writer
 }
@@ -173,7 +173,7 @@ func writeRecord(w io.Writer, record []byte) error {
 	return nil
 }
 
-func (jw *JSONWriter) Write(res sqldata.ISQLResultStream) error {
+func (jw *jsonWriter) Write(res sqldata.ISQLResultStream) error {
 	prefix := byte('[')
 	for {
 		result, readErr := res.Read()
@@ -200,7 +200,7 @@ func (jw *JSONWriter) Write(res sqldata.ISQLResultStream) error {
 	}
 }
 
-func (jw *JSONWriter) finish(prefix byte) error {
+func (jw *jsonWriter) finish(prefix byte) error {
 	if prefix == '[' {
 		// Preserve the existing representation of an empty result.
 		return writeRecord(jw.writer, []byte("null"))
@@ -208,7 +208,7 @@ func (jw *JSONWriter) finish(prefix byte) error {
 	return writeRecord(jw.writer, []byte("]"))
 }
 
-func (jw *JSONWriter) writeRows(rows []map[string]interface{}) error {
+func (jw *jsonWriter) writeRows(rows []map[string]interface{}) error {
 	encoded, err := json.Marshal(rows)
 	if err != nil {
 		return err
@@ -216,7 +216,7 @@ func (jw *JSONWriter) writeRows(rows []map[string]interface{}) error {
 	return writeRecord(jw.writer, encoded)
 }
 
-func (jw *JSONWriter) WriteError(err error, errorPresentation string) error {
+func (jw *jsonWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(jw.errWriter, err)
 	}
@@ -229,7 +229,7 @@ func (jw *JSONWriter) WriteError(err error, errorPresentation string) error {
 	return jw.writeRows(rows)
 }
 
-func (jw *JSONLWriter) writeRowsFromResult(res sqldata.ISQLResultStream) error {
+func (jw *jsonlWriter) writeRowsFromResult(res sqldata.ISQLResultStream) error {
 	for {
 		result, readErr := res.Read()
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
@@ -246,7 +246,7 @@ func (jw *JSONLWriter) writeRowsFromResult(res sqldata.ISQLResultStream) error {
 	}
 }
 
-func (jw *JSONLWriter) writeRows(rows []map[string]interface{}) error {
+func (jw *jsonlWriter) writeRows(rows []map[string]interface{}) error {
 	for _, row := range rows {
 		jsonBytes, jsonErr := json.Marshal(row)
 		if jsonErr != nil {
@@ -259,11 +259,11 @@ func (jw *JSONLWriter) writeRows(rows []map[string]interface{}) error {
 	return nil
 }
 
-func (jw *JSONLWriter) Write(res sqldata.ISQLResultStream) error {
+func (jw *jsonlWriter) Write(res sqldata.ISQLResultStream) error {
 	return jw.writeRowsFromResult(res)
 }
 
-func (jw *JSONLWriter) WriteError(err error, errorPresentation string) error {
+func (jw *jsonlWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(jw.errWriter, err)
 	}
@@ -276,7 +276,7 @@ func (jw *JSONLWriter) WriteError(err error, errorPresentation string) error {
 	return jw.writeRows(rows)
 }
 
-func (tw *AbstractTabularWriter) getHeader(res sqldata.ISQLResult) []string {
+func (tw *tabularWriter) getHeader(res sqldata.ISQLResult) []string {
 	var headers []string
 	for _, col := range res.GetColumns() {
 		headers = append(headers, col.GetName())
@@ -284,64 +284,33 @@ func (tw *AbstractTabularWriter) getHeader(res sqldata.ISQLResult) []string {
 	return headers
 }
 
-func (tw *TableWriter) configureTable(table *tablewriter.Table) {
+func (tw *tableWriter) configureTable(table *tablewriter.Table) {
 	table.SetCenterSeparator("|")
 	table.SetRowLine(true)
 	table.SetAutoFormatHeaders(false)
 }
 
-//nolint:gocognit // acceptable
-func (tw *TableWriter) Write(res sqldata.ISQLResultStream) error {
-	var isHeaderRead, hasColumns bool
+func (tw *tableWriter) Write(res sqldata.ISQLResultStream) error {
 	var table *tablewriter.Table
-	for {
-		var rowsArr [][]string
-		r, err := res.Read()
-		logging.GetLogger().Debugln(fmt.Sprintf("result from stream: %v", r))
-		if err != nil { //nolint:nestif // acceptable
-			if errors.Is(err, io.EOF) {
-				if !isHeaderRead {
-					header := tw.getHeader(r)
-					table = tablewriter.NewWriter(tw.writer)
-					table.SetHeader(header)
-					hasColumns = len(header) > 0
-					isHeaderRead = true //nolint:ineffassign,wastedassign // looks false positive
-				}
-				rowsArr, err = tabulateResults(r, tw.ci)
-				for _, rs := range rowsArr {
-					table.Append(rs)
-				}
-				if hasColumns {
-					tw.configureTable(table)
-					table.Render()
-				}
-				return err
-			}
-			if hasColumns {
-				tw.configureTable(table)
-				table.Render()
-			}
-			return err
-		}
-		if !isHeaderRead {
-			header := tw.getHeader(r)
+	writeHeader := func(header []string) error {
+		if len(header) > 0 {
 			table = tablewriter.NewWriter(tw.writer)
 			table.SetHeader(header)
-			hasColumns = len(header) > 0
-			isHeaderRead = true
 		}
-		rowsArr, err = tabulateResults(r, tw.ci)
-		for _, rs := range rowsArr {
-			table.Append(rs)
-		}
-		if err != nil {
-			if hasColumns {
-				tw.configureTable(table)
-				table.Render()
-			}
-			return err
-		}
+		return nil
 	}
+	writeRow := func(row []string) error {
+		if table != nil {
+			table.Append(row)
+		}
+		return nil
+	}
+	err := tw.writeTable(res, writeHeader, writeRow)
+	if table != nil {
+		tw.configureTable(table)
+		table.Render()
+	}
+	return err
 }
 
 func decodeRow(colz []sqldata.ISQLColumn, row sqldata.ISQLRow, ci *pgtype.ConnInfo) ([][]byte, error) {
@@ -365,26 +334,6 @@ func decodeRow(colz []sqldata.ISQLColumn, row sqldata.ISQLRow, ci *pgtype.ConnIn
 			return nil, err
 		}
 		retVal = append(retVal, b)
-	}
-	return retVal, nil
-}
-
-func tabulateResults(r sqldata.ISQLResult, ci *pgtype.ConnInfo) ([][]string, error) {
-	var retVal [][]string
-	colz := r.GetColumns()
-	for _, v := range r.GetRows() {
-		rd, err := decodeRow(colz, v, ci)
-		if err != nil {
-			return retVal, err
-		}
-		if rd == nil {
-			continue
-		}
-		var rs []string
-		for _, b := range rd {
-			rs = append(rs, string(b))
-		}
-		retVal = append(retVal, rs)
 	}
 	return retVal, nil
 }
@@ -418,12 +367,17 @@ func writeResultBatches(res sqldata.ISQLResultStream, write func(sqldata.ISQLRes
 	}
 }
 
-func writeFormattedRows(result sqldata.ISQLResult, ci *pgtype.ConnInfo, write func([]string) error) error {
+func writeFormattedRows(
+	result sqldata.ISQLResult, ci *pgtype.ConnInfo, write func([]string) error, onDecodeError func(error) error,
+) error {
 	columns := result.GetColumns()
 	for _, raw := range result.GetRows() {
 		row, decodeErr := formatRow(columns, raw, ci)
 		if decodeErr != nil {
-			return decodeErr
+			if err := onDecodeError(decodeErr); err != nil {
+				return err
+			}
+			continue
 		}
 		if row != nil {
 			if err := write(row); err != nil {
@@ -434,19 +388,58 @@ func writeFormattedRows(result sqldata.ISQLResult, ci *pgtype.ConnInfo, write fu
 	return nil
 }
 
-func (tw *AbstractTabularWriter) writeRows(
+func (tw *tabularWriter) writeRows(
 	res sqldata.ISQLResultStream, writeHeader, writeRow func([]string) error,
 ) error {
-	headerWritten := tw.outputCtx.RuntimeContext.CSVHeadersDisable
-	return writeResultBatches(res, func(result sqldata.ISQLResult) error {
+	if tw.outputCtx.RuntimeContext.CSVHeadersDisable {
+		writeHeader = func([]string) error { return nil }
+	}
+	return tw.writeTable(res, writeHeader, writeRow)
+}
+
+// writeTable writes the header of the first batch and the decodable rows.
+// tw.partial decides which rows are written once a row fails to decode; the
+// first decode error is returned in every case.
+func (tw *tabularWriter) writeTable(
+	res sqldata.ISQLResultStream, writeHeader, writeRow func([]string) error,
+) error {
+	headerWritten := false
+	var held [][]string
+	var decodeErr error
+	emit := writeRow
+	if tw.partial == partialNone {
+		emit = func(row []string) error { //nolint:unparam // must match writeRow
+			held = append(held, row)
+			return nil
+		}
+	}
+	onDecodeError := func(err error) error {
+		if tw.partial != partialAll {
+			return err
+		}
+		if decodeErr == nil {
+			decodeErr = err
+		}
+		return nil
+	}
+	err := writeResultBatches(res, func(result sqldata.ISQLResult) error {
 		if !headerWritten {
 			if err := writeHeader(tw.getHeader(result)); err != nil {
 				return err
 			}
 			headerWritten = true
 		}
-		return writeFormattedRows(result, tw.ci, writeRow)
+		return writeFormattedRows(result, tw.ci, emit, onDecodeError)
 	})
+	if err = errors.Join(decodeErr, err); err != nil {
+		return err
+	}
+	for _, row := range held {
+		if err = writeRow(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func newCSVRecordWriter(writer io.Writer, delimiter string) func([]string) error {
@@ -469,7 +462,7 @@ func newCSVRecordWriter(writer io.Writer, delimiter string) func([]string) error
 	}
 }
 
-func (csvw *CSVWriter) Write(res sqldata.ISQLResultStream) error {
+func (csvw *csvWriter) Write(res sqldata.ISQLResultStream) error {
 	write := newCSVRecordWriter(csvw.writer, csvw.outputCtx.RuntimeContext.Delimiter)
 	return csvw.writeRows(res, write, write)
 }
@@ -478,12 +471,12 @@ func writeTextRecord(w io.Writer, fields []string) error {
 	return writeRecord(w, []byte(strings.Join(fields, ",")+"\n"))
 }
 
-func (rw *RawWriter) Write(res sqldata.ISQLResultStream) error {
+func (rw *rawWriter) Write(res sqldata.ISQLResultStream) error {
 	write := func(fields []string) error { return writeTextRecord(rw.writer, fields) }
 	return rw.writeRows(res, write, write)
 }
 
-func (rw *PrettyWriter) Write(res sqldata.ISQLResultStream) error {
+func (rw *prettyWriter) Write(res sqldata.ISQLResultStream) error {
 	header := func(fields []string) error { return writeTextRecord(rw.writer, fields) }
 	return rw.writeRows(res, header, func(row []string) error {
 		for i, field := range row {
@@ -495,7 +488,7 @@ func (rw *PrettyWriter) Write(res sqldata.ISQLResultStream) error {
 	})
 }
 
-func (csvw *CSVWriter) WriteError(err error, errorPresentation string) error {
+func (csvw *csvWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(csvw.errWriter, err)
 	}
@@ -506,7 +499,7 @@ func (csvw *CSVWriter) WriteError(err error, errorPresentation string) error {
 	return write([]string{err.Error()})
 }
 
-func (rw *RawWriter) WriteError(err error, errorPresentation string) error {
+func (rw *rawWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(rw.errWriter, err)
 	}
@@ -516,7 +509,7 @@ func (rw *RawWriter) WriteError(err error, errorPresentation string) error {
 	return writeTextRecord(rw.writer, []string{err.Error()})
 }
 
-func (rw *PrettyWriter) WriteError(err error, errorPresentation string) error {
+func (rw *prettyWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(rw.errWriter, err)
 	}
@@ -526,7 +519,7 @@ func (rw *PrettyWriter) WriteError(err error, errorPresentation string) error {
 	return writeTextRecord(rw.writer, []string{err.Error()})
 }
 
-func (tw *TableWriter) WriteError(err error, errorPresentation string) error {
+func (tw *tableWriter) WriteError(err error, errorPresentation string) error {
 	if errorPresentation == stderrPressentationStr {
 		return writeStderrError(tw.errWriter, err)
 	}

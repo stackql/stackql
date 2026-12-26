@@ -55,7 +55,7 @@ func (s *errResultStream) Close() error {
 
 func TestJSONLWriter_writeRows(t *testing.T) {
 	var b bytes.Buffer
-	w := &JSONLWriter{writer: &b, errWriter: &b}
+	w := &jsonlWriter{writer: &b, errWriter: &b}
 	rows := []map[string]interface{}{
 		{"k": "v1", "n": 1},
 		{"k": "v2", "n": 2},
@@ -81,7 +81,7 @@ func TestJSONLWriter_writeRows(t *testing.T) {
 func TestJSONLWriter_WriteError_Record(t *testing.T) {
 	var out bytes.Buffer
 	var errOut bytes.Buffer
-	w := &JSONLWriter{writer: &out, errWriter: &errOut}
+	w := &jsonlWriter{writer: &out, errWriter: &errOut}
 
 	if err := w.WriteError(errors.New("boom"), "record"); err != nil {
 		t.Fatalf("WriteError() error = %v", err)
@@ -102,14 +102,14 @@ func TestGetOutputWriter_JSONL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOutputWriter() error = %v", err)
 	}
-	if _, ok := w.(*JSONLWriter); !ok {
-		t.Fatalf("expected *JSONLWriter, got %T", w)
+	if _, ok := w.(*jsonlWriter); !ok {
+		t.Fatalf("expected *jsonlWriter, got %T", w)
 	}
 }
 
 func TestJSONLWriter_writeRows_EagerFlushPerRow(t *testing.T) {
 	target := &flushCountingWriter{}
-	w := &JSONLWriter{writer: target, errWriter: io.Discard}
+	w := &jsonlWriter{writer: target, errWriter: io.Discard}
 	rows := []map[string]interface{}{
 		{"k": "v1", "n": 1},
 		{"k": "v2", "n": 2},
@@ -130,7 +130,7 @@ func TestJSONLWriter_writeRows_EagerFlushPerRow(t *testing.T) {
 }
 
 func TestJSONLWriter_Write_PropagatesStreamError(t *testing.T) {
-	w := &JSONLWriter{writer: &bytes.Buffer{}, errWriter: io.Discard}
+	w := &jsonlWriter{writer: &bytes.Buffer{}, errWriter: io.Discard}
 	wantErr := errors.New("stream broke")
 
 	err := w.Write(&errResultStream{err: wantErr})
@@ -168,7 +168,7 @@ func TestJSONWriter_Write_MultipleBatchesIsOneArray(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		w := NewJSONWriter(&out, &out)
+		w := newJSONWriter(&out, &out)
 		if err := w.Write(stream); err != nil {
 			t.Fatalf("batches %v: Write() error = %v", batchSizes, err)
 		}
@@ -192,7 +192,7 @@ func TestJSONWriter_Write_RetainsCompletedRowsOnStreamFailure(t *testing.T) {
 	stream := &partialTableStream{batch: batch, failure: failure}
 
 	var out bytes.Buffer
-	w := NewJSONWriter(&out, io.Discard)
+	w := newJSONWriter(&out, io.Discard)
 	if err := w.Write(stream); !errors.Is(err, failure) {
 		t.Fatalf("expected %v, got %v", failure, err)
 	}

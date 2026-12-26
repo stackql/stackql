@@ -88,7 +88,7 @@ func otelSchemaFixture(t *testing.T) []sink.OTelResourceLogs {
 	t.Helper()
 	var out bytes.Buffer
 	start := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
-	w := NewOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, start)
+	w := newOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, start)
 	stream := otelTestStream(
 		[]interface{}{"fw-a", "us-east1", false, map[string]interface{}{"priority": 1000}},
 		[]interface{}{"fw-b", "us-east1", true, nil},
@@ -192,7 +192,7 @@ func TestOTelWriter_ResourceAttributes(t *testing.T) {
 
 func TestOTelWriter_ZeroRowsEmitsOnlyCompletion(t *testing.T) {
 	var out bytes.Buffer
-	w := NewOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, time.Time{})
+	w := newOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, time.Time{})
 	if err := w.Write(otelTestStream()); err != nil {
 		t.Fatalf("Write() error = %v", err)
 	}
@@ -208,7 +208,7 @@ func TestOTelWriter_ZeroRowsEmitsOnlyCompletion(t *testing.T) {
 func TestOTelWriter_FingerprintTracksRowContent(t *testing.T) {
 	fingerprint := func(disabled bool) string {
 		var out bytes.Buffer
-		w := NewOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, time.Time{})
+		w := newOTelWriter(&out, &bytes.Buffer{}, otelTestQuery, time.Time{})
 		if err := w.Write(otelTestStream([]interface{}{"fw-a", "us-east1", disabled, nil})); err != nil {
 			t.Fatalf("Write() error = %v", err)
 		}
@@ -224,7 +224,7 @@ func TestOTelWriter_FingerprintTracksRowContent(t *testing.T) {
 
 func TestOTelWriter_WriteError(t *testing.T) {
 	var out, errOut bytes.Buffer
-	w := NewOTelWriter(&out, &errOut, "select 1", time.Time{})
+	w := newOTelWriter(&out, &errOut, "select 1", time.Time{})
 	if err := w.WriteError(errors.New("boom"), "record"); err != nil {
 		t.Fatalf("WriteError() error = %v", err)
 	}
@@ -324,7 +324,7 @@ func TestOTelWriter_ReportsExportFailureOnStderr(t *testing.T) {
 	t.Cleanup(func() { otelConfig = OTelConfig{} })
 	otelConfig = OTelConfig{Exporter: &sink.OTLPHTTPConfig{Endpoint: srv.URL + "/v1/logs"}}
 	var out, errOut bytes.Buffer
-	w := NewOTelWriter(&out, &errOut, otelTestQuery, time.Time{})
+	w := newOTelWriter(&out, &errOut, otelTestQuery, time.Time{})
 	err := w.Write(otelTestStream([]interface{}{"fw-a", "us-east1", false, nil}))
 	if err == nil || !strings.Contains(errOut.String(), "otlp http sink") {
 		t.Fatalf("expected the export failure on stderr, err=%v stderr=%q", err, errOut.String())
@@ -340,8 +340,8 @@ func TestGetOutputWriter_OTel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOutputWriter() error = %v", err)
 	}
-	if _, ok := w.(*OTelWriter); !ok {
-		t.Fatalf("expected *OTelWriter, got %T", w)
+	if _, ok := w.(*otelWriter); !ok {
+		t.Fatalf("expected *otelWriter, got %T", w)
 	}
 }
 
@@ -384,7 +384,7 @@ func TestOTelWriter_FlushesPendingBatchOnMidStreamReadError(t *testing.T) {
 	stream := &partialTableStream{batch: batch, failure: failure}
 
 	var out, errOut bytes.Buffer
-	w := NewOTelWriter(&out, &errOut, otelTestQuery, time.Time{})
+	w := newOTelWriter(&out, &errOut, otelTestQuery, time.Time{})
 	if err := w.Write(stream); !errors.Is(err, failure) {
 		t.Fatalf("Write() error = %v, want %v", err, failure)
 	}
@@ -416,7 +416,7 @@ func TestOTelWriter_FlushesPendingBatchOnWriteRowError(t *testing.T) {
 	writeErr := errors.New("stdout write failed")
 	out := &failAfterNWrites{limit: 1, err: writeErr}
 	var errOut bytes.Buffer
-	w := NewOTelWriter(out, &errOut, otelTestQuery, time.Time{})
+	w := newOTelWriter(out, &errOut, otelTestQuery, time.Time{})
 	stream := otelTestStream(
 		[]interface{}{"fw-a", "us-east1", false, nil},
 		[]interface{}{"fw-b", "us-east1", true, nil},
