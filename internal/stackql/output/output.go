@@ -32,6 +32,27 @@ type IOutputWriter interface {
 	WriteError(error, string) error
 }
 
+// documentedOutputFormats are the formats named in the --output flag help.
+const documentedOutputFormats string = "json | jsonl | table | csv | text | otel"
+
+// ValidateFormat reports whether format names a writer GetOutputWriter can
+// produce. Without it an unusable value only surfaces once the query has run
+// and a writer is built, and the command still exits successfully.
+func ValidateFormat(format string) error {
+	switch strings.ToLower(format) {
+	case constants.JSONStr,
+		"jsonl",
+		"ndjson",
+		otelFormatStr,
+		constants.TableStr,
+		constants.CSVStr,
+		constants.TextStr,
+		constants.PrettyTextStr:
+		return nil
+	}
+	return fmt.Errorf("output format '%s' is not supported, must be (%s)", format, documentedOutputFormats)
+}
+
 func writeStderrError(writer io.Writer, err error) error {
 	_, e := fmt.Fprintln(writer, err.Error())
 	return e
