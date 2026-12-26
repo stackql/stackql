@@ -60,7 +60,9 @@ var outputWriters = map[string]outputWriter{
 	"ndjson": func(writer io.Writer, errWriter io.Writer, _ internaldto.OutputContext) (IOutputWriter, error) {
 		return newJSONLWriter(writer, errWriter), nil
 	},
-	otelFormatStr: func(writer io.Writer, errWriter io.Writer, outputCtx internaldto.OutputContext) (IOutputWriter, error) {
+	otelFormatStr: func(
+		writer io.Writer, errWriter io.Writer, outputCtx internaldto.OutputContext,
+	) (IOutputWriter, error) {
 		return newOTelWriter(writer, errWriter, outputCtx.Query, outputCtx.StartTime), nil
 	},
 	constants.TableStr:      tabularFormatWriter(constants.TableStr),
