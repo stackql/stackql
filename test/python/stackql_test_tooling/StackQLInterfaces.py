@@ -1439,6 +1439,44 @@ class StackQLInterfaces(OperatingSystem, Process, BuiltIn, Collections):
       **cfg
     )
     return self.should_contain(result.stdout, expected_output)
+
+  @keyword
+  def should_stackql_exec_inline_exit_with_status(
+    self, 
+    stackql_exe :str, 
+    okta_secret_str :str,
+    github_secret_str :str,
+    k8s_secret_str :str,
+    registry_cfg :RegistryCfg, 
+    auth_cfg_str :str,
+    sql_backend_cfg_str :str,
+    query :str,
+    expected_exit_status :int,
+    expected_stderr :str,
+    *args,
+    **cfg
+  ):
+    result = self._run_stackql_exec_command(
+      stackql_exe, 
+      okta_secret_str,
+      github_secret_str,
+      k8s_secret_str,
+      registry_cfg, 
+      auth_cfg_str, 
+      sql_backend_cfg_str,
+      query,
+      *args,
+      **cfg
+    )
+    actual_exit_status = int(result.rc)
+    if actual_exit_status != int(expected_exit_status):
+      raise AssertionError(
+        f'expected exit status {expected_exit_status}, got {actual_exit_status}; '
+        f'stdout: {result.stdout}; stderr: {result.stderr}'
+      )
+    if expected_stderr:
+      self.should_contain(result.stderr, expected_stderr)
+    return actual_exit_status
   
   @keyword
   def should_stackql_exec_inline_outfile_contain(
