@@ -9,23 +9,15 @@ import (
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 )
 
-// writableFormats are every format GetOutputWriter can produce.
-var writableFormats = []string{ //nolint:gochecknoglobals // test fixture
-	"json",
-	"jsonl",
-	"ndjson",
-	"otel",
-	"table",
-	"csv",
-	"text",
-	"pptext",
-}
-
-// ValidateFormat must accept exactly the formats the writer accepts, so a
-// format added to the writer without being added here fails the build's tests
-// rather than being rejected at the command line.
+// ValidateFormat must accept exactly the formats the writers accept. The list
+// comes from the package, so a format added to the writers is covered without
+// a second list here, and one rejected at the command line fails this test.
 func TestValidateFormatAcceptsEveryWritableFormat(t *testing.T) {
-	for _, format := range writableFormats {
+	formats := output.Formats()
+	if len(formats) == 0 {
+		t.Fatal("no output formats")
+	}
+	for _, format := range formats {
 		if err := output.ValidateFormat(format); err != nil {
 			t.Fatalf("ValidateFormat(%q) rejected a writable format: %v", format, err)
 		}

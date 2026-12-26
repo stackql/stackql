@@ -93,6 +93,12 @@ var otelConfigRaw string
 var rootCmd = &cobra.Command{
 	Use: "stackql",
 	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		// --output is a persistent flag, so every command takes it: check it
+		// here rather than in exec alone, or `shell --output bogus` would run
+		// and exit zero.
+		if err := output.ValidateFormat(runtimeCtx.OutputFormat); err != nil {
+			return err
+		}
 		if runtimeCtx.AccessConfigFile == "" {
 			return nil
 		}

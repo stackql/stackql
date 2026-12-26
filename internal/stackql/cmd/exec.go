@@ -28,7 +28,6 @@ import (
 	"github.com/stackql/stackql/internal/stackql/entryutil"
 	"github.com/stackql/stackql/internal/stackql/handler"
 	"github.com/stackql/stackql/internal/stackql/iqlerror"
-	"github.com/stackql/stackql/internal/stackql/output"
 )
 
 // execCmd represents the exec command.
@@ -55,7 +54,6 @@ stackql exec -i iqlscripts/create-disk.iql --credentialsfilepath /mnt/c/tmp/stac
 
 		flagErr := dependentFlagHandler(&runtimeCtx)
 		iqlerror.PrintErrorAndExitOneIfError(flagErr)
-		iqlerror.PrintErrorAndExitOneIfError(output.ValidateFormat(runtimeCtx.OutputFormat))
 
 		if runtimeCtx.CPUProfile != "" {
 			var f *os.File

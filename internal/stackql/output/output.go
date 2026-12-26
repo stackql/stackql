@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -41,19 +42,55 @@ type IOutputWriter interface {
 // documentedOutputFormats are the formats named in the --output flag help.
 const documentedOutputFormats string = "json | jsonl | table | csv | text | otel"
 
+// outputWriter builds the writer for one --output value.
+type outputWriter func(io.Writer, io.Writer, internaldto.OutputContext) (IOutputWriter, error)
+
+// outputWriters is the one list of --output values: the command line check,
+// GetOutputWriter and the tests all read it, so a format added here is accepted
+// and written without a second place to update.
+//
+//nolint:gochecknoglobals // a table, not state
+var outputWriters = map[string]outputWriter{
+	constants.JSONStr: func(writer io.Writer, errWriter io.Writer, _ internaldto.OutputContext) (IOutputWriter, error) {
+		return newJSONWriter(writer, errWriter), nil
+	},
+	"jsonl": func(writer io.Writer, errWriter io.Writer, _ internaldto.OutputContext) (IOutputWriter, error) {
+		return newJSONLWriter(writer, errWriter), nil
+	},
+	"ndjson": func(writer io.Writer, errWriter io.Writer, _ internaldto.OutputContext) (IOutputWriter, error) {
+		return newJSONLWriter(writer, errWriter), nil
+	},
+	otelFormatStr: func(writer io.Writer, errWriter io.Writer, outputCtx internaldto.OutputContext) (IOutputWriter, error) {
+		return newOTelWriter(writer, errWriter, outputCtx.Query, outputCtx.StartTime), nil
+	},
+	constants.TableStr:      tabularFormatWriter(constants.TableStr),
+	constants.CSVStr:        tabularFormatWriter(constants.CSVStr),
+	constants.TextStr:       tabularFormatWriter(constants.TextStr),
+	constants.PrettyTextStr: tabularFormatWriter(constants.PrettyTextStr),
+}
+
+func tabularFormatWriter(format string) outputWriter {
+	return func(writer io.Writer, errWriter io.Writer, outputCtx internaldto.OutputContext) (IOutputWriter, error) {
+		return newTabularOutputWriter(format, writer, errWriter, outputCtx)
+	}
+}
+
+// Formats lists every --output value the writers accept, sorted. A test walks
+// it so a format added above cannot be rejected at the command line.
+func Formats() []string {
+	formats := make([]string, 0, len(outputWriters))
+	for format := range outputWriters {
+		formats = append(formats, format)
+	}
+	sort.Strings(formats)
+	return formats
+}
+
 // ValidateFormat reports whether format names a writer GetOutputWriter can
 // produce. Without it an unusable value only surfaces once the query has run
 // and a writer is built, and the command still exits successfully.
 func ValidateFormat(format string) error {
-	switch strings.ToLower(format) {
-	case constants.JSONStr,
-		"jsonl",
-		"ndjson",
-		otelFormatStr,
-		constants.TableStr,
-		constants.CSVStr,
-		constants.TextStr,
-		constants.PrettyTextStr:
+	if _, ok := outputWriters[strings.ToLower(format)]; ok {
 		return nil
 	}
 	return fmt.Errorf("output format '%s' is not supported, must be (%s)", format, documentedOutputFormats)
@@ -73,15 +110,8 @@ func GetOutputWriter(
 		errWriter = os.Stdout
 	}
 	format := strings.ToLower(outputCtx.RuntimeContext.OutputFormat)
-	switch format {
-	case constants.JSONStr:
-		return newJSONWriter(writer, errWriter), nil
-	case "jsonl", "ndjson":
-		return newJSONLWriter(writer, errWriter), nil
-	case otelFormatStr:
-		return newOTelWriter(writer, errWriter, outputCtx.Query, outputCtx.StartTime), nil
-	case constants.TableStr, constants.CSVStr, constants.TextStr, constants.PrettyTextStr:
-		return newTabularOutputWriter(format, writer, errWriter, outputCtx)
+	if build, ok := outputWriters[format]; ok {
+		return build(writer, errWriter, outputCtx)
 	}
 	return nil, fmt.Errorf(
 		"unable to create output writer for output format = '%s'",
