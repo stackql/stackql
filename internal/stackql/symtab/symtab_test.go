@@ -3,6 +3,8 @@ package symtab_test
 import (
 	"testing"
 
+	"github.com/stackql/stackql-parser/go/vt/sqlparser"
+
 	"github.com/stackql/stackql/internal/stackql/symtab"
 )
 
@@ -287,5 +289,91 @@ func TestSymTabMergeMultipleKeys(t *testing.T) {
 		if err != nil {
 			t.Errorf("expected to find merged key %s: %v", key, err)
 		}
+	}
+}
+
+type foreignSymTab struct {
+	symtab.SymTab
+}
+
+func TestSymTabMergeForeignImplementation(t *testing.T) {
+	root := symtab.NewHashMapTreeSymTab()
+	if err := root.Merge(foreignSymTab{}, ""); err == nil {
+		t.Error("expected error when merging another SymTab implementation")
+	}
+}
+
+func TestSymTabMergeNamedLeafConflict(t *testing.T) {
+	root := symtab.NewHashMapTreeSymTab()
+	_, _ = root.NewLeaf("leaf")
+	other := symtab.NewHashMapTreeSymTab()
+	leaf, _ := other.NewLeaf("leaf")
+	_ = leaf.SetSymbol("key1", symtab.NewSymTabEntry("type1", "data1", "in1"))
+
+	if err := root.Merge(other, ""); err == nil {
+		t.Error("expected error when merging duplicate named leaves")
+	}
+	if _, err := root.GetSymbol("key1"); err == nil {
+		t.Error("expected the conflicting leaf not to be merged")
+	}
+}
+
+func TestSymTabMergeNamedLeaf(t *testing.T) {
+	root := symtab.NewHashMapTreeSymTab()
+	other := symtab.NewHashMapTreeSymTab()
+	leaf, _ := other.NewLeaf("leaf")
+	_ = leaf.SetSymbol("key1", symtab.NewSymTabEntry("type1", "data1", "in1"))
+
+	if err := root.Merge(other, ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	entry, err := root.GetSymbol("key1")
+	if err != nil {
+		t.Fatalf("expected to find symbol of merged leaf: %v", err)
+	}
+	if entry.Type != "type1" {
+		t.Errorf("expected Type 'type1', got %q", entry.Type)
+	}
+}
+
+func TestSymTabMergeIntLeavesFull(t *testing.T) {
+	root := symtab.NewHashMapTreeSymTab()
+	for i := 0; i < 100; i++ {
+		_, _ = root.NewLeaf(i)
+	}
+	other := symtab.NewHashMapTreeSymTab()
+	_, _ = other.NewLeaf(0)
+
+	if err := root.Merge(other, ""); err == nil {
+		t.Error("expected error when no integer leaf key is free")
+	}
+}
+
+func TestSymTabGetSymbolColName(t *testing.T) {
+	st := symtab.NewHashMapTreeSymTab()
+	_ = st.SetSymbol("Name", symtab.NewSymTabEntry("type1", "data1", "in1"))
+
+	entry, err := st.GetSymbol(&sqlparser.ColName{Name: sqlparser.NewColIdent("Name")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if entry.Type != "type1" {
+		t.Errorf("expected Type 'type1', got %q", entry.Type)
+	}
+	if _, err = st.GetSymbol(&sqlparser.ColName{Name: sqlparser.NewColIdent("other")}); err == nil {
+		t.Error("expected error for unknown column")
+	}
+}
+
+func TestSymTabGetSymbolBySuffix(t *testing.T) {
+	st := symtab.NewHashMapTreeSymTab()
+	_ = st.SetSymbol("instances.name", symtab.NewSymTabEntry("type1", "data1", "in1"))
+
+	entry, err := st.GetSymbol("name")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if entry.Type != "type1" {
+		t.Errorf("expected Type 'type1', got %q", entry.Type)
 	}
 }
