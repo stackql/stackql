@@ -45,6 +45,14 @@ components:
           type: string
         period:
           type: integer
+    role_body:
+      type: object
+      required: [name, filterPredicate]
+      properties:
+        name:
+          type: string
+        filterPredicate:
+          type: string
   requestBodies:
     purchase:
       required: true
@@ -128,6 +136,23 @@ components:
       sqlVerbs:
         insert:
           - $ref: '#/components/x-stackQL-resources/purchases/methods/insert'
+    roles:
+      id: stackql_native_test.coerce.roles
+      name: roles
+      methods:
+        replace:
+          operation:
+            $ref: '#/paths/~1coerce~1roles~1{id}/put'
+          request:
+            mediaType: application/json
+            nativeCasing: camel
+          response:
+            mediaType: application/json
+            openAPIDocKey: '200'
+            objectKey: $
+      sqlVerbs:
+        replace:
+          - $ref: '#/components/x-stackQL-resources/roles/methods/replace'
     listings:
       id: stackql_native_test.coerce.listings
       name: listings
@@ -276,6 +301,31 @@ paths:
       servers:
         - url: http://localhost:1070
       summary: Echo the received purchase body
+  /coerce/roles/{id}:
+    put:
+      operationId: coerce/roles/put
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/role_body'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings_response'
+      servers:
+        - url: http://localhost:1070
+      summary: Echo the received role body (REPLACE)
   /lifecycle/listings:
     post:
       operationId: lifecycle/listings/post

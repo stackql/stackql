@@ -153,3 +153,31 @@ Update String Literal Escaped Quote Round Trips
     ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
     ...    update stackql_native_test.coerce.settings set data__label \= 'a\x5c\x5c"b' where service_id \= 'svc-1' returning echoed_body;
     ...    {"label":"a\x5c\x5c\x5c"b"}
+
+Replace Empty String Satisfies Required Body Field
+    [Documentation]    omnisdk #115: an explicit '' on a required body field counts as
+    ...    supplied and is sent as "".
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    replace stackql_native_test.coerce.roles set data__name \= 'n', data__filter_predicate \= '' where id \= 'r1' returning echoed_body;
+    ...    {"filterPredicate":"","name":"n"}
+
+Replace Empty Path Parameter Reported Empty
+    [Documentation]    omnisdk #115: an empty path parameter cannot form the URL; the
+    ...    error says it is empty.
+    Should Stackql Exec Inline Contain Stderr
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    replace stackql_native_test.coerce.roles set data__name \= 'n', data__filter_predicate \= 'x' where id \= '' returning echoed_body;
+    ...    id is empty
