@@ -39,6 +39,23 @@ Legacy Exec Should Contain
     ...    stderr=${OUTPUT_ROOT}${/}${TEST NAME}-stderr.tmp
     ...    &{cfg}
 
+Legacy Exec Exit Status Should Be
+    [Arguments]    ${expected_status}    ${expected_stderr}    &{cfg}
+    Should Stackql Exec Inline Exit With Status
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    SELECT 1 AS a;
+    ...    ${expected_status}
+    ...    ${expected_stderr}
+    ...    stdout=${OUTPUT_ROOT}${/}${TEST NAME}.tmp
+    ...    stderr=${OUTPUT_ROOT}${/}${TEST NAME}-stderr.tmp
+    ...    &{cfg}
+
 Legacy Exec Outfile Should Contain
     [Arguments]    ${query}    ${outfile_name}    ${expected}    @{args}    &{cfg}
     Should Stackql Exec Inline Outfile Contain
@@ -171,6 +188,17 @@ Legacy Two JSON Declaration Blocks Infile
     ...    alpha-beta
     ...    stackql_output=csv
     ...    stackql_i=${INPUT_ROOT}${/}json-two-blocks-offline-select.iql
+
+Legacy Unsupported Output Format Exits Non Zero
+    Legacy Exec Exit Status Should Be
+    ...    1
+    ...    output format 'bogus' is not supported
+    ...    stackql_output=bogus
+
+Legacy Supported Output Formats Exit Zero
+    FOR    ${format}    IN    json    jsonl    ndjson    csv    text    table    pptext
+        Legacy Exec Exit Status Should Be    0    ${EMPTY}    stackql_output=${format}
+    END
 
 Legacy External JSON Context Infile Filtered Services
     Legacy Exec Should Contain
