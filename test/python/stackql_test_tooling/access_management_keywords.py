@@ -1,6 +1,8 @@
 """Black-box caller access fixtures. Tokens stay in subprocess environments, never Robot results."""
 import base64
 import hashlib
+import hmac
+import http.client
 import secrets
 import csv
 import yaml
@@ -72,7 +74,8 @@ class _DockerSQLite:
 class AccessManagementKeywords:
     ROBOT_LIBRARY_SCOPE = "SUITE"
 
-    def verify_caller_access(self, executable, backend="{}", execution_platform="native", scenario="iac"):
+    def verify_caller_access(self, executable, backend="{}", execution_platform="native", scenario="iac", repository_root=None,
+                             identity_sql=None, directory_sql=None):
         with tempfile.TemporaryDirectory(prefix="stackql-access-") as directory:
             root = pathlib.Path(directory)
             docker = execution_platform == "docker"
@@ -110,6 +113,7 @@ class AccessManagementKeywords:
             key = ed25519.Ed25519PrivateKey.generate()
             public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
             config = {"issuer": "access-test", "audience": "stackql", "keys": [{"kid": "local", "algorithm": "EdDSA", "public_key_pem": public}], "rules": [
+                {"subject": "group:readers", "resource": "host/sql/read", "action": "execute"},
                 {"subject": "group:readers", "resource": "operation/accessdemo/list/listItems", "action": "execute"},
                 {"subject": "group:readers", "resource": "credential/accessdemo", "action": "use"},
                 {"subject": "group:operators", "resource": "**", "action": "*"},
@@ -135,6 +139,12 @@ class AccessManagementKeywords:
                 db.execute(statement)
             if not postgres:
                 db.commit()
+            if scenario.endswith("_https"):
+                for user, tenant in (("reader", "alpha"), ("denied", "beta")):
+                    db.execute("UPDATE stackql_access_principals SET attributes = '" + json.dumps({"tenant": tenant})
+                               + "' WHERE id = '" + user + "'")
+                if not postgres:
+                    db.commit()
             counts = {"read": 0, "mutation": 0}
             managed = {}
 
@@ -334,6 +344,11 @@ components:
                         return
                     if scenario.endswith("shell") or scenario.endswith("stdio"):
                         self._verify_local_transport(base, config_file, None, query, scenario.rsplit("_", 1)[-1])
+                        if scenario == "local_os_shell":
+                            self._verify_shell_denial(base, config_file, directory_sql,
+                                                      "access denied: directory tables require the administration path")
+                            config_file.write_text(json.dumps(dict(config, issuer="unmapped")))
+                            self._verify_shell_denial(base, config_file, identity_sql, "caller identity resolution failed")
                         return
                     success("SELECT whoami() AS principal, groups() AS memberships;", None, "readers")
                     success(query, None, "known-item")
@@ -426,6 +441,48 @@ components:
                     if not postgres:
                         db.commit()
                     return
+                if scenario == "sandbox":
+                    import runpy
+                    source = pathlib.Path(repository_root or pathlib.Path(__file__).resolve().parents[3]) / "packaging/sandbox/reap.py"
+                    reap = runpy.run_path(str(source))["reap"]
+                    permissions = [("host/sql/insert","execute"), ("host/iac/run","execute"),
+                                   ("collection/lab","converge"), ("credential/accessdemo","use"),
+                                   ("operation/accessdemo/create/createItem","execute"),
+                                   ("operation/accessdemo/get/getItem","execute")]
+                    now = datetime.datetime.now(datetime.timezone.utc)
+                    box = dict(expires=(now + datetime.timedelta(minutes=1)).isoformat(), requests=4,
+                               allow=[dict(resource=r,action=a) for r,a in permissions])
+                    config.update(sandboxes={"lab":box}, directory=dict(groups=["operators"],principals=[dict(
+                        id="operator", attributes=dict(tenant="lab",sandbox="lab"),groups=["operators"],
+                        identities=[dict(issuer="access-test",subject="operator")])]))
+                    config_file.write_text(json.dumps(config))
+                    operator = token(subject="operator")
+                    resources = [{"key":"one","provider":"accessdemo","address":"service.items",
+                                  "identity":"id","addressed_by":"id","desired":{"name":"example"}}]
+                    sql = ("INSERT INTO stackql_preview.iac.run (collection, state, resources) "
+                           f"VALUES ('lab', 'lab', '{json.dumps(resources)}') RETURNING *;")
+                    denied(sql.replace("'lab'", "'other'"),operator)
+                    denied("DELETE FROM stackql_preview.iac.run WHERE collection = 'lab' AND state = 'lab' RETURNING *;", operator)
+                    success(sql,operator,"applied")
+                    assert len(managed)==1
+                    cleanup = root/"cleanup.json"
+                    uid = next(csv.reader([subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], text=True).strip()]))[1] if os.name == "nt" else str(os.geteuid())
+                    grants = [("host/sql/delete","execute"),("host/iac/destroy","execute"),
+                              ("collection/lab","destroy"),("credential/accessdemo","use"),
+                              ("operation/accessdemo/delete/deleteItem","execute")]
+                    cleanup.write_text(json.dumps(dict(type="local_os",issuer="os",
+                        directory=dict(groups=[],principals=[dict(id="cleanup",attributes=dict(tenant="lab"),
+                            identities=[dict(issuer="os",subject=uid)])]),
+                        rules=[dict(subject="user:cleanup",resource=r,action=a) for r,a in grants])))
+                    def sweep():
+                        return reap(prefix[0],root,config_file,cleanup,"lab",now)
+                    assert sweep()=="active" and len(managed)==1
+                    box["expires"]=(now-datetime.timedelta(minutes=1)).isoformat()
+                    config_file.write_text(json.dumps(config))
+                    denied(sql,operator)
+                    assert sweep()=="destroyed" and not managed
+                    assert sweep()=="empty"
+                    return
                 assert scenario == "iac", "unknown access scenario: " + scenario
                 operator = token(subject="operator")
                 def converge(label, keys):
@@ -490,7 +547,7 @@ components:
                     db.execute(psycopg.sql.SQL("DROP SCHEMA {} CASCADE").format(psycopg.sql.Identifier(directory_schema)))
                 db.close()
 
-    def _verify_https(self, base, config_file, root, key, token, invalid, query, db, postgres, counts, clients=None):
+    def _server_certificate(self, root, key):
         subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
         now = datetime.datetime.now(datetime.timezone.utc)
         certificate = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
@@ -503,6 +560,74 @@ components:
         cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
         key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         key_path.chmod(0o600)
+        return cert_path, key_path
+
+    def verify_postgres_login(self, executable, mode):
+        if not shutil.which("psql"):
+            from robot.api import SkipExecution
+            raise SkipExecution("psql unavailable")
+        binary = shutil.which(executable) or str(pathlib.Path(executable).resolve())
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            cert, key = self._server_certificate(root, ed25519.Ed25519PrivateKey.generate())
+            config = dict(type=mode, issuer="wire", rules=[dict(subject="user:reader",resource="host/sql/read",action="execute")])
+            password = secrets.token_urlsafe(32)
+            if mode == "mtls":
+                ca, clients = self._client_certificates(root)
+                config.update(client_ca_pem=ca, certificate_identity="uri_san")
+                subject = "spiffe://access-test/reader"
+            else:
+                subject = "reader"
+                salt = secrets.token_bytes(16)
+                derived = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 4096)
+                stored = hashlib.sha256(hmac.digest(derived, b"Client Key", "sha256")).digest()
+                server = hmac.digest(derived, b"Server Key", "sha256")
+                encode = lambda v: base64.b64encode(v).decode("ascii")
+                config["postgres_users"] = {"reader": "SCRAM-SHA-256$4096:%s$%s:%s" %
+                                            (encode(salt), encode(stored), encode(server))}
+            config["directory"] = dict(groups=[], principals=[dict(id="reader",
+                identities=[dict(issuer="wire",subject=subject)])])
+            policy = root/"access.json"
+            policy.write_text(json.dumps(config))
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1",0))
+                port = listener.getsockname()[1]
+            cmd = [binary, "srv", "--access.config", str(policy), "--approot", directory,
+                   "--pgsrv.address", "127.0.0.1", "--pgsrv.port", str(port),
+                   "--pgsrv.tls", json.dumps(dict(certFilePath=str(cert), keyFilePath=str(key)))]
+            with subprocess.Popen(cmd, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+                try:
+                    for _ in range(200):
+                        if process.poll() is not None:
+                            raise AssertionError("PostgreSQL startup failed")
+                        try:
+                            with socket.create_connection(("127.0.0.1", port), timeout=.1):
+                                break
+                        except OSError:
+                            time.sleep(.05)
+                    def request(allowed, statement):
+                        env = {k:v for k,v in os.environ.items() if not k.startswith("PG")}
+                        env.update(PGHOST="localhost", PGHOSTADDR="127.0.0.1", PGPORT=str(port),
+                                   PGSSLMODE="verify-full", PGSSLROOTCERT=str(cert), PGGSSENCMODE="disable",
+                                   PGUSER="reader", PGDATABASE="test", PGCONNECT_TIMEOUT="5")
+                        if mode=="mtls":
+                            crt, private = clients["reader" if allowed else "unknown"]
+                            env.update(PGSSLCERT=str(crt), PGSSLKEY=str(private))
+                        else:
+                            env["PGPASSWORD"] = password if allowed else "wrong"
+                        return subprocess.run(["psql","-X","-w","-At","-v","ON_ERROR_STOP=1","-c",statement,"-c",statement],
+                                              env=env, cwd=root, capture_output=True, text=True, timeout=15)
+                    query="SELECT whoami() AS principal;"
+                    result=request(True,query)
+                    assert result.returncode==0 and result.stdout.splitlines()==["reader","reader"], result.stderr
+                    assert request(False,query).returncode!=0
+                    assert request(True,"DELETE FROM demo;").returncode!=0
+                finally:
+                    process.terminate()
+                    process.wait(timeout=10)
+
+    def _verify_https(self, base, config_file, root, key, token, invalid, query, db, postgres, counts, clients=None):
+        cert_path, key_path = self._server_certificate(root, key)
         env = os.environ.copy()
         # Deliberately set a privileged process token: remote clients must never inherit it.
         env["STACKQL_CALLER_TOKEN"] = "server-process-token" if clients else token(subject="operator")
@@ -535,11 +660,15 @@ components:
         with (root / "mcp.log").open("w+") as log:
             port, container, start, process = launch()
             try:
-                def call(credential, sql=query):
+                def call(credential, sql=query, connection=None):
                     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "run_select_query"}
                     if credential and not clients:
                         headers["Authorization"] = "Bearer " + credential
                     payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": {"name": "access-test", "version": "1"}}, "name": "run_select_query", "arguments": {"sql": sql}}}
+                    if connection is not None:
+                        connection.request("POST", "/", json.dumps(payload).encode(), headers)
+                        response = connection.getresponse()
+                        return response.status, response.read().decode()
                     request = urllib.request.Request("https://127.0.0.1:" + str(port), data=json.dumps(payload).encode(), headers=headers)
                     try:
                         with urllib.request.urlopen(request, context=credential if clients and credential else tls, timeout=20) as response:
@@ -590,6 +719,27 @@ components:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     for future in [pool.submit(read), pool.submit(deny)]:
                         future.result()
+                if not clients:
+                    blocked = token(subject="denied")
+                    def alternate():
+                        connection = http.client.HTTPSConnection("127.0.0.1", port, context=tls, timeout=20)
+                        try:
+                            connection.connect()
+                            original = connection.sock
+                            for caller in (reader, blocked, reader, blocked, reader):
+                                status, output = call(caller, connection=connection)
+                                assert connection.sock is original, "HTTPS connection was replaced"
+                                assert caller not in output, "caller token returned"
+                                if caller == reader:
+                                    assert status == 200 and "known-item" in output, "reader lost access"
+                                else:
+                                    assert "known-item" not in output, "cross-tenant read"
+                                    assert status == 403 or '"isError":true' in output.replace(" ", ""), "missing denial"
+                        finally:
+                            connection.close()
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                        for future in [pool.submit(alternate) for _ in range(4)]:
+                            future.result()
                 db.execute("DELETE FROM stackql_access_memberships WHERE principal_id = 'reader'")
                 if not postgres:
                     db.commit()
@@ -658,6 +808,15 @@ components:
             before = counts.copy()
             code, output = run(query, credential)
             assert code != 0 and "known-item" not in output and counts == before, "JWT algorithm/key binding was ignored"
+
+    @staticmethod
+    def _verify_shell_denial(base, path, sql, expected):
+        env = os.environ.copy()
+        env.pop("STACKQL_CALLER_TOKEN", None)
+        command = base + ["--access.config", json.dumps({"path": str(path)}), "shell"]
+        result = subprocess.run(command, input=sql + "\nexit\n", env=env, capture_output=True, text=True, timeout=30)
+        assert expected in result.stdout + result.stderr, "missing shell denial: " + expected
+        assert "[{" not in "".join(result.stdout.split()), "denied shell query returned JSON rows"
 
     def _verify_local_transport(self, base, path, credential, query, transport, allowed=True):
         env = os.environ.copy()

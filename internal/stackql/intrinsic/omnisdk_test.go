@@ -134,10 +134,10 @@ func TestRowStreamPropagatesCursorError(t *testing.T) {
 }
 
 func TestPickMethodDisambiguates(t *testing.T) {
-	if _, err := pickMethod("aws.s3.buckets", map[string]string{"region": "us-east-1"}); err == nil {
+	if _, err := pickMethod(testCall(nil), "aws.s3.buckets", map[string]string{"region": "us-east-1"}); err == nil {
 		t.Fatal("want ambiguity error, got nil")
 	}
-	method, err := pickMethod("aws.s3.buckets", map[string]string{
+	method, err := pickMethod(testCall(nil), "aws.s3.buckets", map[string]string{
 		"region": "us-east-1", methodPredicate: "enumerate"})
 	if err != nil {
 		t.Fatalf("explicit method: %v", err)
@@ -148,7 +148,7 @@ func TestPickMethodDisambiguates(t *testing.T) {
 }
 
 func TestPickMethodReportsMissingParams(t *testing.T) {
-	if _, err := pickMethod("aws.s3.buckets", map[string]string{}); err == nil {
+	if _, err := pickMethod(testCall(nil), "aws.s3.buckets", map[string]string{}); err == nil {
 		t.Fatal("want missing-parameter error, got nil")
 	}
 }

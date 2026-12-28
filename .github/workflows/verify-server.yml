@@ -1,0 +1,35 @@
+name: Verify signed server image
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Server image pinned by SHA-256 digest
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+      - name: Check signature, signed SPDX attestation and high or critical findings
+        env:
+          SERVER_PUBLIC_KEY: ${{ vars.SERVER_PUBLIC_KEY }}
+          SERVER_IMAGE: ${{ inputs.image }}
+        run: |
+          set -eu
+          test -n "$SERVER_PUBLIC_KEY"
+          [[ "$SERVER_IMAGE" =~ ^[a-z0-9][a-z0-9.:/_-]*@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$SERVER_PUBLIC_KEY" > "$RUNNER_TEMP/server.pub"
+          cosign verify --key "$RUNNER_TEMP/server.pub" "$SERVER_IMAGE"
+          cosign verify-attestation --type spdxjson --key "$RUNNER_TEMP/server.pub" "$SERVER_IMAGE"
+          trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output image-scan.json "$SERVER_IMAGE"
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: image-scan
+          path: image-scan.json
+          if-no-files-found: error

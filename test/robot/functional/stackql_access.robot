@@ -13,7 +13,7 @@ JWT Supports Every Configured Signing Algorithm
     Verify Access Scenario    jwt_algorithms
 
 JWT HTTPS Isolates Callers And Refreshes Membership
-    [Documentation]    Use request bearer credentials over verified HTTPS; deny bad tokens, concurrent caller leakage and revoked membership.
+    [Documentation]    Use request bearer credentials over verified HTTPS; deny bad tokens, cross-tenant leakage on reused connections and revoked membership.
     Verify Access Scenario    jwt_https
 
 JWT Shell Uses The Local Credential
@@ -29,7 +29,7 @@ Static Bearer CLI Verifies A Provisioned Digest
     Verify Access Scenario    bearer_cli
 
 Static Bearer HTTPS Isolates Callers And Refreshes Membership
-    [Documentation]    Use actual HTTPS bearer headers; deny invalid tokens and concurrent identity leakage; revoke membership between requests.
+    [Documentation]    Use actual HTTPS bearer headers; deny invalid tokens and cross-tenant leakage on reused connections; revoke membership between requests.
     Verify Access Scenario    bearer_https
 
 Static Bearer Shell Uses The Local Credential
@@ -53,8 +53,10 @@ Local OS CLI Uses The Effective User And Directory Groups
     Verify Access Scenario    local_os_cli
 
 Local OS Shell Uses The Effective User
-    [Documentation]    Read a provider through the real shell using the process identity, without a token.
-    Verify Access Scenario    local_os_shell
+    [Documentation]    Read a provider as the OS user, deny directory access and reject an unmapped issuer.
+    Verify Caller Access    ${STACKQL_EXE}    ${SQL_BACKEND_CFG_STR_CANONICAL}    ${EXECUTION_PLATFORM}    local_os_shell
+    ...    identity_sql=SELECT whoami(), groups();
+    ...    directory_sql=SELECT * FROM stackql_access_principals;
 
 Local OS MCP Stdio Uses The Effective User
     [Documentation]    Read a provider through MCP stdio using the process identity, without a token.
@@ -147,6 +149,21 @@ Queries Have No Authentication Deadline By Default
 Authentication Query Deadline Is Opt In
     [Documentation]    Enable deadline enforcement and require cancellation of a slow provider query at max_session_seconds.
     Verify Access Scenario    query_deadline_opt_in
+
+Sandbox Rejects Out Of Scope Access And Reclaims Expired Resources
+    [Documentation]    Use a native local operator to reclaim a dedicated mock resource after expiry and prove repeated cleanup is safe.
+    Skip If    $EXECUTION_PLATFORM == "docker"    Cleanup runs on the native host.
+    Verify Caller Access    ${STACKQL_EXE}    {}    native    sandbox    ${REPOSITORY_ROOT}
+
+PostgreSQL SCRAM Resolves Caller On Each Statement
+    [Documentation]    Run two reads on one psql connection and reject an invalid password and a forbidden delete.
+    Skip If    $EXECUTION_PLATFORM == "docker"    Requires a native server binary.
+    Verify Postgres Login    ${STACKQL_EXE}    postgres_scram
+
+PostgreSQL MTLS Resolves Caller On Each Statement
+    [Documentation]    Run two reads on one psql connection and reject an unknown client identity and a forbidden delete.
+    Skip If    $EXECUTION_PLATFORM == "docker"    Requires a native server binary.
+    Verify Postgres Login    ${STACKQL_EXE}    mtls
 
 *** Keywords ***
 Verify Access Scenario

@@ -10,7 +10,7 @@ Caller credentials are independent of provider credentials and SQL `AUTH` statem
 
 ## Configuration
 
-Select one authentication `type`: `jwt`, `bearer`, `mtls` or `local_os`. Omitted `type` means `jwt`
+Select one authentication `type` from `jwt`, `bearer`, `mtls`, `local_os` or `postgres_scram`. Omitted `type` means `jwt`
 for compatibility. Configuration is strict JSON; unknown fields and fields belonging to another mode
 are rejected. All modes use the same principal directory and policy rules.
 
@@ -27,6 +27,7 @@ JWT uses an explicit issuer, audience and pinned public keys:
     {"kid": "primary", "algorithm": "EdDSA", "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}
   ],
   "rules": [
+    {"subject": "group:readers", "resource": "host/sql/read", "action": "execute"},
     {"subject": "group:readers", "resource": "operation/demo/list/listItems", "action": "execute"},
     {"subject": "group:readers", "resource": "credential/demo", "action": "use"}
   ]
@@ -77,7 +78,12 @@ Use the real compiled method and operation identifiers from trusted provider doc
 wildcard can grant mutation methods as well as reads. Keys are bound to their configured algorithms;
 unknown key IDs, invalid signatures, missing/expired expiry and invalid temporal/issuer/audience
 claims fail closed. Token-supplied URLs and groups are not used for trust or directory membership.
-Configuration is loaded at startup; rotate policy or keys through a controlled restart.
+Install a complete configuration by atomic file replacement. At login and on each new statement,
+stackql rereads the file and activates a changed snapshot only after validation. A missing or invalid
+server update leaves the last valid policy in force. Restore a valid file to revoke access.
+Changing SCRAM verifiers invalidates all existing password bindings on their next statement.
+Restart for changes to the authentication mode, issuer, certificate mapping, trust roots, directory
+source, server TLS keys or resource limits. Active statements retain their initial permission snapshot.
 Queries have no authentication-derived execution deadline by default. Credentials are verified and
 directory membership is refreshed for each new statement; expired credentials cannot dispatch new
 work, but expiry does not interrupt an already authorized query. Explicit caller timeouts and
@@ -89,7 +95,9 @@ on query execution while enforcement is disabled. This option does not enable to
 
 ## Principal directory
 
-The configured SQLite or PostgreSQL backend stores:
+For a mounted policy, an optional inline directory contains lists of groups and principals.
+The [server deployment](packaging/reference-implementations.md#enterprise-server) shows an example. Without this field,
+the configured SQLite or PostgreSQL backend stores the following tables.
 
 - `stackql_access_principals`: ID and JSON object of string attributes.
 - `stackql_access_identities`: verified `(issuer, subject)` to principal ID.
@@ -147,16 +155,22 @@ configuration is mandatory. mTLS additionally requires and verifies client certi
 client CA. The caller verifier replaces the legacy shared HTTP bearer gate when access is enabled.
 Missing request credentials never fall back to the server's environment token.
 
-Protected PostgreSQL-wire startup and MCP reverse proxy currently refuse explicitly. The current
-wire dependency does not expose verified per-connection authentication evidence to the backend.
-They must gain that integration before protection can be enabled on those transports. Unprotected
-legacy deployments continue to operate as before. Provider SQL `AUTH`/`AUTH REVOKE` administration also refuses in protected mode; provision provider
+Protected PostgreSQL connections require TLS. Configure `--pgsrv.tls` with the server
+`certFilePath` and `keyFilePath`. Choose `mtls` for certificate identity or
+`postgres_scram` for password authentication. For SCRAM, supply an `issuer`, `rules`
+and a `postgres_users` map from login names to PostgreSQL SCRAM-SHA-256 verifiers.
+Protect that file as a secret. Map each login name under the configured issuer to
+a directory principal. The wire server verifies login once. Each statement resolves
+the current directory membership and checks its permissions.
+
+Protected MCP reverse proxy remains unsupported. Provider SQL `AUTH`/`AUTH REVOKE` administration also refuses in protected mode; provision provider
 credentials through trusted host configuration instead. Other standalone helper/registry commands refuse
 when caller access is enabled, rather than bypassing the protected SQL path.
 
-The `readers` directory group grants the host's safe-read SQL capability. SDK operations and provider
-credential use still require explicit policy. Other statements require `execute` on
-`host/sql/<statement-kind>`; reads outside the implicit reader group require `host/sql/read`.
+All SQL reads require an explicit `execute` grant on `host/sql/read`, including for existing
+`readers` groups. Add this grant before upgrading where read access is intended. Other
+statements require `execute` on `host/sql/<statement-kind>`. Provider operations and
+credential use require separate grants.
 Additional host checks include:
 
 | Resource | Action | Scope |

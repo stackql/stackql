@@ -49,7 +49,7 @@ func (table aliasedProviderTable) ServerTransportDefaults() map[string]string {
 //nolint:lll // Keep the provider API signature together.
 func describeProviderTable(ctx queryContext, registry, address string, opts ...stackqldoc.Option) (omnisdk.Table, error) {
 	canonical := providerAddress(ctx, address)
-	table, err := omnisdk.DescribeTable(registry, canonical, opts...)
+	table, err := omnisdk.DescribeTable(clientCall(ctx), registry, canonical, opts...)
 	if err != nil {
 		return nil, err
 	}

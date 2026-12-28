@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackql/stackql/internal/stackql/accessmanagement"
+
 	"github.com/sirupsen/logrus"
 	"github.com/stackql/stackql/internal/stackql/logging"
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
@@ -22,17 +24,32 @@ type IWireServer interface {
 }
 
 type SimpleWireServer struct {
-	logger *logrus.Logger
-	server *wire.Server
-	rtCtx  dto.RuntimeCtx
-	tlsCfg dto.PgTLSCfg
+	authority accessmanagement.Manager
+	logger    *logrus.Logger
+	server    *wire.Server
+	rtCtx     dto.RuntimeCtx
+	tlsCfg    dto.PgTLSCfg
 }
 
-//nolint:gocognit,nestif,nolintlint
 func MakeWireServer(sbe sqlbackend.SQLBackendFactory, cfg dto.RuntimeCtx) (IWireServer, error) {
-	if cfg.AccessConfigFile != "" {
-		return nil, fmt.Errorf("caller access: PostgreSQL wire transport cannot yet supply verified caller evidence; " +
-			"use local CLI or HTTPS MCP")
+	return newWireServer(sbe, cfg, nil)
+}
+
+func NewAuthenticatedServer(sbe sqlbackend.SQLBackendFactory, cfg dto.RuntimeCtx,
+	manager accessmanagement.Manager) (IWireServer, error) {
+	if manager == nil {
+		return nil, fmt.Errorf("PostgreSQL requires a caller verifier")
+	}
+	return newWireServer(sbe, cfg, manager)
+}
+
+func newWireServer(sbe sqlbackend.SQLBackendFactory, cfg dto.RuntimeCtx,
+	authority accessmanagement.Manager) (IWireServer, error) {
+	if cfg.AccessConfigFile != "" || authority != nil {
+		if authority == nil || sbe == nil || cfg.PGSrvRawTLSCfg == "" ||
+			authority.Mode() != "mtls" && authority.Mode() != "postgres_scram" {
+			return nil, fmt.Errorf("protected PostgreSQL requires TLS and mtls or postgres_scram authentication")
+		}
 	}
 	logger := logging.GetLogger()
 
@@ -52,54 +69,57 @@ func MakeWireServer(sbe sqlbackend.SQLBackendFactory, cfg dto.RuntimeCtx) (IWire
 		if err != nil {
 			return nil, err
 		}
-		var cert tls.Certificate
-		cert, err = tlsCfg.GetKeyPair()
-		if err != nil {
-			return nil, err
-		}
-		certs := []tls.Certificate{cert}
-		server, err = wire.NewServer(
-			wire.SQLBackendFactory(sbe),
-			wire.Certificates(certs),
-			wire.Logger(logging.GetLogger()),
-		)
-		var cp *x509.CertPool
-		if len(tlsCfg.ClientCAs) > 0 {
-			cp = x509.NewCertPool()
-			for _, pemStr := range tlsCfg.ClientCAs {
-				var b []byte
-				b, err = base64.StdEncoding.DecodeString(pemStr)
-				if err != nil {
-					return nil, fmt.Errorf("failed to decode Client CA PEM: %w, with string '%s'", err, pemStr)
-				}
-				ok := cp.AppendCertsFromPEM(b)
-				if !ok {
-					logger.Error("failed loading Client CA")
-				}
-			}
-			server.ClientCAs = cp
-			// The strongest assertion a server can provide, per https://smallstep.com/hello-mtls/doc/server/go
-			server.ClientAuth = tls.RequireAndVerifyClientCert
-		}
-		if err != nil {
-			return nil, err
-		}
+		server, err = newTLSServer(sbe, tlsCfg)
 	} else {
 		server, err = wire.NewServer(
 			wire.SQLBackendFactory(sbe),
 			wire.SundryConfig(pgSrvMiscConfig),
 			wire.IsCaptureDebug(cfg.PGSrvIsDebugNoticesEnabled),
 		)
-		if err != nil {
-			return nil, err
-		}
 	}
-	return &SimpleWireServer{
+	if err != nil {
+		return nil, err
+	}
+	return &SimpleWireServer{authority: authority,
 		logger: logger,
 		rtCtx:  cfg,
 		server: server,
 		tlsCfg: tlsCfg,
 	}, nil
+}
+
+func newTLSServer(sbe sqlbackend.SQLBackendFactory, tlsCfg dto.PgTLSCfg) (*wire.Server, error) {
+	cert, err := tlsCfg.GetKeyPair()
+	if err != nil {
+		return nil, err
+	}
+	certs := []tls.Certificate{cert}
+	server, err := wire.NewServer(
+		wire.SQLBackendFactory(sbe),
+		wire.Certificates(certs),
+		wire.Logger(logging.GetLogger()),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(tlsCfg.ClientCAs) > 0 {
+		cp := x509.NewCertPool()
+		for _, pemStr := range tlsCfg.ClientCAs {
+			var b []byte
+			b, err = base64.StdEncoding.DecodeString(pemStr)
+			if err != nil {
+				return nil, fmt.Errorf("failed to decode Client CA PEM: %w", err)
+			}
+			ok := cp.AppendCertsFromPEM(b)
+			if !ok {
+				return nil, fmt.Errorf("failed loading client CA")
+			}
+		}
+		server.ClientCAs = cp
+		// The strongest assertion a server can provide, per https://smallstep.com/hello-mtls/doc/server/go
+		server.ClientAuth = tls.RequireAndVerifyClientCert
+	}
+	return server, nil
 }
 
 func (sws *SimpleWireServer) Serve() error {
@@ -108,5 +128,8 @@ func (sws *SimpleWireServer) Serve() error {
 			sws.rtCtx.PGSrvAddress,
 			sws.rtCtx.PGSrvPort),
 	)
+	if sws.authority != nil {
+		return sws.serveProtected(fmt.Sprintf("%s:%d", sws.rtCtx.PGSrvAddress, sws.rtCtx.PGSrvPort))
+	}
 	return sws.server.ListenAndServe(fmt.Sprintf("%s:%d", sws.rtCtx.PGSrvAddress, sws.rtCtx.PGSrvPort))
 }

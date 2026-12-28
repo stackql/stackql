@@ -11,10 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stackql-labs/omnisdk/public/authorization"
-	"github.com/stackql/stackql/internal/stackql/accessmanagement"
+	"gopkg.in/yaml.v2"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+	"github.com/stackql-labs/omnisdk/public/authorization"
+	lrucache "github.com/stackql/stackql-parser/go/cache"
+	"github.com/stackql/stackql-parser/go/vt/sqlparser"
+	"github.com/stackql/stackql/internal/stackql/accessmanagement"
 	"github.com/stackql/stackql/internal/stackql/bundle"
 	"github.com/stackql/stackql/internal/stackql/constants"
 	"github.com/stackql/stackql/internal/stackql/datasource/sql_datasource"
@@ -36,10 +39,6 @@ import (
 	"github.com/stackql/stackql/internal/stackql/typing"
 	"github.com/stackql/stackql/internal/stackql/writer"
 	"github.com/stackql/stackql/pkg/txncounter"
-
-	lrucache "github.com/stackql/stackql-parser/go/cache"
-	"github.com/stackql/stackql-parser/go/vt/sqlparser"
-	"gopkg.in/yaml.v2"
 )
 
 // ErrSessionConfiguration identifies a rejected session mutation at CLI boundaries.
@@ -54,6 +53,8 @@ type HandlerContext interface { //nolint:revive // don't mind stuttering this on
 	NewClientContext() HandlerContext
 	GetExecutionContext() context.Context
 	SetExecutionContext(context.Context)
+	ClientFactory() omnisdk.ClientContextFactory
+	SetClientFactory(omnisdk.ClientContextFactory)
 	GetAccessManager() accessmanagement.Manager
 	GetCaller() authorization.Session
 	SetCaller(authorization.Session)
@@ -136,6 +137,7 @@ type HandlerContext interface { //nolint:revive // don't mind stuttering this on
 
 type standardHandlerContext struct {
 	executionContext context.Context
+	clientFactory    omnisdk.ClientContextFactory
 	accessManager    accessmanagement.Manager
 	caller           authorization.Session
 	// mutex to protect auth context map
@@ -688,8 +690,9 @@ func (hc *standardHandlerContext) Clone() HandlerContext {
 		)
 	}
 	rv := standardHandlerContext{
-		providerSession:  hc.providerSession,
-		executionContext: hc.executionContext, accessManager: hc.accessManager, caller: hc.caller,
+		providerSession: hc.providerSession,
+		clientFactory:   hc.clientFactory, executionContext: hc.executionContext,
+		accessManager: hc.accessManager, caller: hc.caller,
 		authMapMutex:         hc.authMapMutex,
 		sessionCtxMutex:      hc.sessionCtxMutex,
 		providersMapMutex:    hc.providersMapMutex,
@@ -732,7 +735,16 @@ func NewHandlerCtx(
 	inputBundle bundle.Bundle,
 	stackqlSemver string,
 ) (HandlerContext, error) {
-	accessManager, err := accessmanagement.NewManager(runtimeCtx.AccessConfigFile, inputBundle.GetSQLEngine())
+	options, err := clientOptions(runtimeCtx.Governance, runtimeCtx.ApplicationFilesRootPath)
+	if err != nil {
+		return nil, err
+	}
+	var accessManager accessmanagement.Manager
+	if runtimeCtx.LocalReader {
+		accessManager, err = accessmanagement.NewLocalReader(runtimeCtx.AccessConfigFile)
+	} else {
+		accessManager, err = accessmanagement.NewManager(runtimeCtx.AccessConfigFile, inputBundle.GetSQLEngine())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -767,6 +779,7 @@ func NewHandlerCtx(
 		}
 	}
 	rv := standardHandlerContext{
+		clientFactory:       omnisdk.NewClientContextFactory(options),
 		authMapMutex:        &sync.Mutex{},
 		sessionCtxMutex:     &sync.Mutex{},
 		providersMapMutex:   &sync.Mutex{},
@@ -830,3 +843,12 @@ func (hc *standardHandlerContext) GetAccessManager() accessmanagement.Manager {
 }
 func (hc *standardHandlerContext) GetCaller() authorization.Session       { return hc.caller }
 func (hc *standardHandlerContext) SetCaller(caller authorization.Session) { hc.caller = caller }
+
+func (hc *standardHandlerContext) ClientFactory() omnisdk.ClientContextFactory {
+	return hc.clientFactory
+}
+
+// SetClientFactory installs host policy before accepting requests.
+func (hc *standardHandlerContext) SetClientFactory(f omnisdk.ClientContextFactory) {
+	hc.clientFactory = f
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/buildinfo"
+	"github.com/stackql/stackql/internal/stackql/statementaudit"
 	"github.com/stackql/stackql/pkg/sink"
 	"gopkg.in/yaml.v2"
 )
@@ -27,6 +28,9 @@ const OTelConfigKey = "otel.config"
 
 // OTelConfig is the --otel.config DTO: settings for the otel output format.
 type OTelConfig struct {
+	Standby            bool   `json:"audit_standby" yaml:"audit_standby"`
+	AuditQueue         string `json:"audit_queue" yaml:"audit_queue"`
+	StatementCollector string `json:"statement_collector" yaml:"statement_collector"`
 	// Exporter, when set, also pushes every statement's records to the
 	// OTLP/HTTP logs endpoint it names.
 	Exporter *sink.OTLPHTTPConfig `json:"exporter,omitempty" yaml:"exporter,omitempty"`
@@ -50,6 +54,9 @@ func InitOTelConfig(raw string) error {
 		if _, err := sink.NewOTLPHTTPSink(*cfg.Exporter); err != nil {
 			return err
 		}
+	}
+	if err := statementaudit.ConfigureQueue(cfg.StatementCollector, cfg.AuditQueue, cfg.Standby); err != nil {
+		return err
 	}
 	otelConfig = cfg
 	return nil

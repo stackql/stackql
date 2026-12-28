@@ -45,6 +45,10 @@ func newPlannerContext(t *testing.T) handler.HandlerContext {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	hc, err := handler.NewHandlerCtx("", *runtime, lrucache.NewLRUCache(10), bundle, "v1.0.0")
 	require.NoError(t, err)
+	call, err := handler.BeginCall(hc, t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, call.Close()) })
+	hc.SetExecutionContext(call)
 	return hc
 }
 
@@ -148,10 +152,8 @@ type managedContext struct {
 
 func (c managedContext) GetAccessManager() accessmanagement.Manager { return c }
 
-type readerSession struct{ reader principal.Principal }
-
-func (s readerSession) Principal() principal.Principal              { return s.reader }
-func (s readerSession) Context(ctx context.Context) context.Context { return ctx }
+func (managedContext) Mode() string   { return "test" }
+func (managedContext) Issuer() string { return "test" }
 
 func TestCachedPlanCannotReplaceCallerChecks(t *testing.T) {
 	enablePlanCache(t)
@@ -169,9 +171,19 @@ func TestCachedPlanCannotReplaceCallerChecks(t *testing.T) {
 	require.Nil(t, p)
 
 	// An allowed reader must still get a fresh plan rather than the shared one.
-	reader, err := principal.NewPrincipal("reader", []string{"readers"}, nil)
+	dir, err := principal.NewMemoryDirectoryFromBytes([]byte(`{"principals":[{"id":"reader","identities":[{"issuer":"test","subject":"reader"}]}]}`))
 	require.NoError(t, err)
-	managed.SetCaller(readerSession{reader: reader})
+	id, err := principal.NewIdentity("test", "reader")
+	require.NoError(t, err)
+	authz, err := authorization.NewCasbin([]authorization.Rule{{Subject: "user:reader", Resource: "host/sql/read", Action: "execute"}})
+	require.NoError(t, err)
+	caller, err := authorization.NewSession(t.Context(), id, dir, authz)
+	require.NoError(t, err)
+	managed.SetCaller(caller)
+	call, err := handler.BeginCall(managed, t.Context())
+	require.NoError(t, err)
+	defer call.Close()
+	managed.SetExecutionContext(call)
 	p = buildPlan(t, managed, query)
 	require.NotSame(t, stale, p)
 	rows := executePlan(t, p)
@@ -676,7 +688,7 @@ func TestSleepInstructionPropagatesCancellation(t *testing.T) {
 	hc := newPlannerContext(t)
 	for _, route := range []string{"intrinsic", "legacy"} {
 		t.Run(route, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(hc.GetExecutionContext())
 			defer cancel()
 			hc.SetExecutionContext(ctx)
 			builder, input := instructionInput(t, hc, "SLEEP 1000")

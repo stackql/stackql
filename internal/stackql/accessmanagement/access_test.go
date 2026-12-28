@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stackql-labs/omnisdk/public/authentication"
 	"github.com/stackql-labs/omnisdk/public/authorization"
+	"github.com/stackql-labs/omnisdk/public/iam"
 	"github.com/stackql-labs/omnisdk/public/principal"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 )
@@ -47,7 +49,7 @@ func TestCallerSessionsRefreshAndFailClosed(t *testing.T) {
 		}
 	}
 	directory, _ := newDirectory(db)
-	m, err := newManager(Config{Issuer: "issuer", Audience: "stackql", Keys: []VerificationKey{{ID: "test", Algorithm: "EdDSA", PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}, Rules: []authorization.Rule{{Subject: "group:readers", Resource: "operation/demo/list/listItems", Action: "execute"}}}, directory)
+	m, err := newManager(iam.Config{Issuer: "issuer", Audience: "stackql", Keys: []iam.VerificationKey{{ID: "test", Algorithm: "EdDSA", PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}, Rules: []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}, {Subject: "group:readers", Resource: "operation/demo/list/listItems", Action: "execute"}}}, directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,8 +158,8 @@ func TestBearerDeadlineAndRemoteBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("test-token"))
-	manager, err := newManager(Config{Type: "bearer", Issuer: "tokens", MaxSessionSeconds: 1, EnforceSessionDeadline: true,
-		Tokens: []BearerToken{{Subject: "alice", SHA256: hex.EncodeToString(digest[:])}},
+	manager, err := newManager(iam.Config{Type: "bearer", Issuer: "tokens", MaxSessionSeconds: 1, EnforceSessionDeadline: true,
+		Tokens: []iam.BearerToken{{Subject: "alice", SHA256: hex.EncodeToString(digest[:])}},
 		Rules:  []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}},
 	}, directory)
 	if err != nil {
@@ -183,18 +185,18 @@ func TestBearerDeadlineAndRemoteBoundary(t *testing.T) {
 }
 
 func TestModeConfigurationFailsClosed(t *testing.T) {
-	for _, cfg := range []Config{
+	for _, cfg := range []iam.Config{
 		{Type: "unknown"},
-		{Type: "bearer", Issuer: "tokens", Tokens: []BearerToken{{Subject: "alice", SHA256: "00"}}},
+		{Type: "bearer", Issuer: "tokens", Tokens: []iam.BearerToken{{Subject: "alice", SHA256: "00"}}},
 		{Type: "local_os", Issuer: "host", Audience: "unexpected"},
 		{Type: "jwt", Issuer: "issuer", ClientCAPEM: "unexpected"},
 		{Type: "mtls", Issuer: "certs", ClientCAPEM: "not a CA", CertificateIdentity: "uri_san"},
 	} {
-		if _, _, err := configuredAuthenticator(cfg); err == nil {
+		if _, _, err := iam.ConfiguredAuthenticator(cfg); err == nil {
 			t.Fatalf("accepted mode %q", cfg.Type)
 		}
 	}
-	manager, err := newManager(Config{Type: "local_os", Issuer: "host", Rules: []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}}}, nil)
+	manager, err := newManager(iam.Config{Type: "local_os", Issuer: "host", Rules: []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}}}, directoryStub{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +222,7 @@ func TestQueryContinuesAfterTokenExpiryByDefault(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := Config{Issuer: "issuer", Audience: "stackql", MaxSessionSeconds: 1, Keys: []VerificationKey{{ID: "test", Algorithm: "EdDSA", PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}, Rules: []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}}}
+		cfg := iam.Config{Issuer: "issuer", Audience: "stackql", MaxSessionSeconds: 1, Keys: []iam.VerificationKey{{ID: "test", Algorithm: "EdDSA", PEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}, Rules: []authorization.Rule{{Subject: "group:readers", Resource: "host/sql/read", Action: "execute"}}}
 		token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "issuer", "sub": "alice", "aud": "stackql", "exp": time.Now().Add(time.Minute).Unix()})
 		token.Header["kid"] = "test"
 		signed, err := token.SignedString(key)
@@ -283,4 +285,49 @@ func TestQueryContinuesAfterTokenExpiryByDefault(t *testing.T) {
 			t.Fatal("explicit cancellation was lost")
 		}
 	})
+}
+
+type directoryStub struct{}
+
+func (directoryStub) Resolve(context.Context, principal.Identity) (principal.Principal, error) {
+	return principal.NewPrincipal("alice", []string{"readers"}, nil)
+}
+
+func TestReadersNeedExplicitReadGrant(t *testing.T) {
+	id, err := principal.NewIdentity("issuer", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := authorization.NewCasbin([]authorization.Rule{{Subject: "group:readers", Resource: "operation/demo/list/listItems", Action: "execute"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller, err := authorization.NewSession(t.Context(), id, directoryStub{}, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"SELECT 1", "SHOW PROVIDERS"} {
+		stmt, err := sqlparser.Parse(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = CheckStatement(caller.Context(t.Context()), caller, stmt); !errors.Is(err, authorization.ErrDenied) {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+func TestPostgresLoginCannotCrossAuthorities(t *testing.T) {
+	a, b := &postgresVerifier{}, &postgresVerifier{}
+	id, err := principal.NewIdentity("test", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), postgresKey{}, postgresLogin{a, id})
+	if _, err = a.Authenticate(ctx, authentication.Evidence{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.Authenticate(ctx, authentication.Evidence{}); err == nil {
+		t.Fatal("accepted a login from another authority")
+	}
 }

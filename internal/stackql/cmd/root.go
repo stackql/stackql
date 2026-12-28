@@ -102,6 +102,23 @@ var rootCmd = &cobra.Command{
 		if err := output.ValidateFormat(runtimeCtx.OutputFormat); err != nil {
 			return err
 		}
+		if runtimeCtx.LocalReader {
+			if runtimeCtx.AccessConfigFile != "" {
+				return fmt.Errorf("local-reader conflicts with access.config")
+			}
+			switch cmd.Name() {
+			case "mcp":
+				if (mcpServerType != "" && mcpServerType != "stdio") || mcpConfig != "{}" {
+					return fmt.Errorf("local-reader requires built-in stdio configuration")
+				}
+				mcpServerType = "stdio"
+				mcpConfig = `{"server":{"transport":"stdio","mode":"read_only"},"enabled_tools":["run_select_query"]}`
+			case "exec", "shell":
+			default:
+				return fmt.Errorf("local-reader requires exec, shell or mcp")
+			}
+			runtimeCtx.AccessConfigFile = path.Join(runtimeCtx.ApplicationFilesRootPath, "local-reader", "policy.json")
+		}
 		if runtimeCtx.AccessConfigFile == "" {
 			return nil
 		}
@@ -176,6 +193,8 @@ func init() {
 		"Allow persistent OS secret stores (disabled by default)")
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.AllowSecretDereference, "allow-secret-dereference", false,
 		"Allow secret values in SQL expressions, results and execution artifacts")
+	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.LocalReader, "local-reader", false, "Use a private OS reader policy for exec, shell or MCP stdio")
+	rootCmd.PersistentFlags().StringVar(&runtimeCtx.Governance, "governance.config", "", "JSON resource limits and protected fields")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.AccessConfigFile, "access.config", "", "Caller access configuration: JSON {\"path\":\"/path/to/access.json\"}; token credentials use STACKQL_CALLER_TOKEN locally")
 	buildDate := BuildDate
 	if buildDate == "" {
@@ -288,6 +307,7 @@ func init() {
 	rootCmd.AddCommand(execCmd)
 	rootCmd.AddCommand(shellCmd)
 	rootCmd.AddCommand(registryCmd)
+	srvCmd.Flags().Bool("require-mtls", false, "Require shared mTLS IAM on both server transports")
 	rootCmd.AddCommand(srvCmd)
 	rootCmd.AddCommand(mcpSrvCmd)
 
@@ -356,6 +376,12 @@ func initConfig() {
 	}
 
 	logging.SetLogger(runtimeCtx.LogLevelStr)
+	if runtimeCtx.LocalReader {
+		if err := os.MkdirAll(runtimeCtx.ApplicationFilesRootPath, 0700); err != nil {
+			fmt.Fprintln(os.Stderr, "could not initialise local reader root")
+			os.Exit(1)
+		}
+	}
 	config.CreateDirIfNotExists(runtimeCtx.ApplicationFilesRootPath, os.FileMode(runtimeCtx.ApplicationFilesRootPathMode))                                    //nolint:errcheck,lll // TODO: investigate
 	config.CreateDirIfNotExists(path.Join(runtimeCtx.ApplicationFilesRootPath, runtimeCtx.ProviderStr), os.FileMode(runtimeCtx.ApplicationFilesRootPathMode)) //nolint:errcheck,lll // TODO: investigate
 	config.CreateDirIfNotExists(config.GetReadlineDirPath(runtimeCtx), os.FileMode(runtimeCtx.ApplicationFilesRootPathMode))                                  //nolint:errcheck,lll // TODO: investigate

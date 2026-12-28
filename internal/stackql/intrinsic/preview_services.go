@@ -151,7 +151,7 @@ func streamPlan(
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
 	}
-	rows, openErr := plan.Open(executionContext(ctx))
+	rows, openErr := plan.Open(clientCall(ctx))
 	if openErr != nil {
 		return internaldto.NewErroneousExecutorOutput(openErr)
 	}

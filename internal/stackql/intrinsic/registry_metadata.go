@@ -11,5 +11,5 @@ func registryResourceNames(ctx queryContext, bundle, service string, _ bool) (ma
 	if err != nil {
 		return nil, err
 	}
-	return omnisdk.DocResourceNames(dir, bundle, service, opts...)
+	return omnisdk.DocResourceNames(clientCall(ctx), dir, bundle, service, opts...)
 }

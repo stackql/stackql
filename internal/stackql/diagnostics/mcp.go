@@ -59,7 +59,7 @@ func (d *standardDiagnoser) Diagnose() []string {
 func mcpDiagnosticValue(name, raw string) string {
 	var jsonSyntax bool
 	switch name {
-	case "http.proxy.password":
+	case "http.proxy.password", "governance.config", "access.config":
 		return diagnosticRedacted
 	case "mcp.config", "preview", "pgsrv.tls":
 		jsonSyntax = true
@@ -150,7 +150,7 @@ func sanitizeDiagnosticConfig(name string, value any, fold bool) any {
 	case "preview":
 		return diagnosticPath(value, []string{"endpoint"}, fold, diagnosticEndpoint)
 	case "otel.config":
-		masked = [][]string{{"exporter", "headers", "*"}}
+		masked = [][]string{{"exporter", "headers", "*"}, {"statement_collector"}}
 		urls = [][]string{{"exporter", "endpoint"}}
 	case "mcp.config":
 		masked = [][]string{{"backend", "dsn"}}

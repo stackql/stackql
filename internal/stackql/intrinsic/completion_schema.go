@@ -66,14 +66,14 @@ func describeMutationTable(
 	ctx queryContext, registry string, target query.Target, await bool, opts ...stackqldoc.Option) (omnisdk.Table, error) {
 	address := target.Resource().Handle()
 	canonical := providerAddress(ctx, address)
-	table, err := omnisdk.DescribeMutation(registry, canonical, target.Verb().String(), opts...)
+	table, err := omnisdk.DescribeMutation(clientCall(ctx), registry, canonical, target.Verb().String(), opts...)
 	if err == nil && canonical != address {
 		table = aliasedProviderTable{Table: table, address: address}
 	}
 	if err != nil || !await {
 		return table, err
 	}
-	resource, err := omnisdk.DescribeTable(registry, canonical, opts...)
+	resource, err := omnisdk.DescribeTable(clientCall(ctx), registry, canonical, opts...)
 	if err != nil {
 		return nil, err
 	}

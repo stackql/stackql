@@ -1,7 +1,6 @@
 package intrinsic //nolint:testpackage // Exercises the host analyzer boundary.
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -34,7 +33,7 @@ func TestMutationDerivedSourceUsesStatementLocalHandle(t *testing.T) {
 		t.Fatal("lost mutation source")
 	}
 	for _, relation := range []omnisdk.Relation{relations[translated.getQuery().From()[0].Resource().Handle()]} {
-		rows, err := relation.Open(context.Background(), nil)
+		rows, err := relation.Open(testCall(nil), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

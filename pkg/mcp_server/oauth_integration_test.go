@@ -231,6 +231,8 @@ func TestOAuthProtectsMCPOverTLSAndLeavesMetadataPublic(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("valid OAuth initialize status = %d, want %d", response.StatusCode, http.StatusOK)
 	}
+	// Wait for request logging to finish before inspecting the buffer.
+	server.Close()
 	if strings.Contains(logBuffer.String(), validToken) || strings.Contains(logBuffer.String(), "invalid token") ||
 		strings.Contains(logBuffer.String(), "JWKS unavailable") {
 		t.Fatalf("HTTP logs exposed credential or verifier details: %s", logBuffer.String())

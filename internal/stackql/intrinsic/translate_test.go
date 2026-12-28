@@ -74,13 +74,13 @@ func TestTranslateSelectResolvesAgainstRegistry(t *testing.T) {
 	}
 	tables := map[string]omnisdk.Table{}
 	for _, j := range dq.getQuery().From() {
-		tbl, describeErr := omnisdk.DescribeTable(filepath.Join("testdata", "registry"), j.Resource().Handle())
+		tbl, describeErr := omnisdk.DescribeTable(testCall(nil), filepath.Join("testdata", "registry"), j.Resource().Handle())
 		if describeErr != nil {
 			t.Fatalf("describe: %v", describeErr)
 		}
 		tables[j.Resource().Alias()] = tbl
 	}
-	res, err := omnisdk.Resolve(dq.getQuery(), tables)
+	res, err := omnisdk.Resolve(testCall(nil), dq.getQuery(), tables)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

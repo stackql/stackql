@@ -87,7 +87,7 @@ func dynamicSelectFunc(
 		if argsErr != nil {
 			return internaldto.NewErroneousExecutorOutput(argsErr)
 		}
-		plan, planErr := omnisdk.NewGraphQuery(registryRoot(ctx), graph, args)
+		plan, planErr := omnisdk.NewGraphQuery(clientCall(ctx), registryRoot(ctx), graph, args)
 		if planErr != nil {
 			return internaldto.NewErroneousExecutorOutput(planErr)
 		}

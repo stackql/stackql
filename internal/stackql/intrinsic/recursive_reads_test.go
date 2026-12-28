@@ -157,7 +157,7 @@ SELECT payload FROM walk`)
 		pacing.Store(&permits)
 		defer pacing.Store(nil)
 	}
-	execute, handled := GenerateStreamFunc(recursiveProfileContext{ctx, materialize, runCtx}, node)
+	execute, handled := GenerateStreamFunc(recursiveProfileContext{ctx, materialize, testCall(runCtx)}, node)
 	if !handled {
 		t.Fatal("recursive SELECT was not handled")
 	}

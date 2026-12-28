@@ -229,7 +229,7 @@ func methodSchemaSelect(
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
 		address := providerAddress(ctx, UnstablePrefix+bundle+"."+service+"."+target)
-		signature, err := omnisdk.DescribeMethod(registryRoot(ctx), address, method, opts...)
+		signature, err := omnisdk.DescribeMethod(clientCall(ctx), registryRoot(ctx), address, method, opts...)
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}

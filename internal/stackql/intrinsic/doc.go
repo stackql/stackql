@@ -120,7 +120,7 @@ func DocumentAuth(ctx queryContext, bundle string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return omnisdk.DocAuth(dir, providerBundle(ctx, bundle), opts...)
+	return omnisdk.DocAuth(clientCall(ctx), dir, providerBundle(ctx, bundle), opts...)
 }
 
 // docResourceTables presents a service's resources as relations.
@@ -133,7 +133,7 @@ func docResourceTables(ctx queryContext, bundle, service string) ([]table, error
 	if err != nil {
 		return nil, err
 	}
-	resources, err := omnisdk.DocResources(dir, providerBundle(ctx, bundle), service, opts...)
+	resources, err := omnisdk.DocResources(clientCall(ctx), dir, providerBundle(ctx, bundle), service, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func docMethods(ctx queryContext, bundle, service, resource string) ([]relationM
 	if err != nil {
 		return nil, err
 	}
-	methods, err := omnisdk.DocMethods(dir, providerBundle(ctx, bundle), service, resource, opts...)
+	methods, err := omnisdk.DocMethods(clientCall(ctx), dir, providerBundle(ctx, bundle), service, resource, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func docMethods(ctx queryContext, bundle, service, resource string) ([]relationM
 			return nil, resolutionErr
 		}
 		if method.Name != "__view__" {
-			signature, describeErr := omnisdk.DescribeMethod(
+			signature, describeErr := omnisdk.DescribeMethod(clientCall(ctx),
 				registryRoot(ctx), providerAddress(ctx, UnstablePrefix+bundle+"."+service+"."+resource), method.Name, opts...)
 			if describeErr != nil {
 				return nil, describeErr
@@ -199,7 +199,8 @@ func describeDocument(
 		if rootErr != nil {
 			return internaldto.NewErroneousExecutorOutput(rootErr)
 		}
-		view, exists, viewErr := omnisdk.DocView(root, providerBundle(ctx, bundle), service, resource, opts...)
+		view, exists, viewErr := omnisdk.DocView(clientCall(ctx), root,
+			providerBundle(ctx, bundle), service, resource, opts...)
 		if viewErr != nil {
 			return internaldto.NewErroneousExecutorOutput(viewErr)
 		}
@@ -209,7 +210,8 @@ func describeDocument(
 	}
 	var signature omnisdk.MethodSignature
 	if method != "" {
-		signature, err = omnisdk.DescribeMethod(registryRoot(ctx), providerAddress(ctx, address), method, opts...)
+		signature, err = omnisdk.DescribeMethod(clientCall(ctx), registryRoot(ctx),
+			providerAddress(ctx, address), method, opts...)
 	} else {
 		var declared omnisdk.Table
 		declared, err = describeProviderTable(ctx, registryRoot(ctx), address, opts...)
@@ -348,7 +350,7 @@ func openDocQueryIn(ctx queryContext, translated docQuery, runCtx context.Contex
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := plan.Open(runCtx)
+	rows, err := plan.Open(omnisdk.ClientFromContext(runCtx))
 	return rows, relation, err
 }
 
@@ -405,7 +407,7 @@ func planDocQuery(ctx queryContext, translated docQuery) (omnisdk.Plan, string, 
 	if environmentErr != nil {
 		return nil, "", environmentErr
 	}
-	res, resolveErr := omnisdk.ResolveIn(q, tables, dialect.catalogue())
+	res, resolveErr := omnisdk.ResolveIn(clientCall(ctx), q, tables, dialect.catalogue())
 	if resolveErr != nil {
 		return nil, "", resolveErr
 	}
@@ -430,7 +432,7 @@ func planDocQuery(ctx queryContext, translated docQuery) (omnisdk.Plan, string, 
 	if active {
 		return transactionPlan, relation, transactionErr
 	}
-	plan, planErr := omnisdk.NewGraphQuery(registry, res.Graph(), args)
+	plan, planErr := omnisdk.NewGraphQuery(clientCall(ctx), registry, res.Graph(), args)
 	if planErr != nil {
 		return nil, "", planErr
 	}
@@ -567,7 +569,7 @@ func showDocServices(
 	if err != nil {
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
-	services, err := omnisdk.DocServices(dir, providerBundle(ctx, bundle), opts...)
+	services, err := omnisdk.DocServices(clientCall(ctx), dir, providerBundle(ctx, bundle), opts...)
 	if err != nil {
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
@@ -643,7 +645,7 @@ func showDocMethods(
 }
 
 func inlineMutation(ctx queryContext, address, verb string) bool {
-	table, err := omnisdk.DescribeMutation(registryRoot(ctx), providerAddress(ctx, address), verb)
+	table, err := omnisdk.DescribeMutation(clientCall(ctx), registryRoot(ctx), providerAddress(ctx, address), verb)
 	if err != nil {
 		return false
 	}

@@ -51,7 +51,7 @@ func interactiveOAuthLogin(ctx queryContext, provider string, auth *dto.AuthCtx)
 		ClientSecret: auth.ClientSecret, ClientSecretEnvVar: auth.ClientSecretEnvVar,
 		AuthorizationURL: auth.AuthorizationURL, AuthorizationURLEnvVar: auth.AuthorizationURLEnvVar,
 		TokenURLEnvVar: auth.TokenURLEnvVar, RedirectURI: redirect, ScopesEnvVar: auth.ScopesEnvVar,
-	}).BeginOAuthLogin()
+	}).BeginOAuthLogin(clientCall(ctx))
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func interactiveOAuthLogin(ctx queryContext, provider string, auth *dto.AuthCtx)
 	go func() { serveErr <- server.Serve(listener) }()
 	select {
 	case params := <-callback:
-		session, exchangeErr := login.Complete(deadline, params)
+		session, exchangeErr := login.Complete(omnisdk.ClientFromContext(deadline), params)
 		if exchangeErr != nil {
 			return exchangeErr
 		}
@@ -114,7 +114,7 @@ func interactiveDeviceLogin(ctx queryContext, provider string, auth *dto.AuthCtx
 	deadline := credentialDestinations(ctx, provider)
 	config := sessionAuth(ctx, auth)
 	if strings.EqualFold(auth.Type, dto.AuthAWSIdentityCenter) {
-		login, prompt, err := config.BeginAWSDeviceLogin(deadline)
+		login, prompt, err := config.BeginAWSDeviceLogin(omnisdk.ClientFromContext(deadline))
 		if err != nil {
 			return err
 		}
@@ -124,19 +124,19 @@ func interactiveDeviceLogin(ctx queryContext, provider string, auth *dto.AuthCtx
 		if auth.OpenBrowser && openDeviceLoginBrowser(prompt.VerificationURI) != nil {
 			_, _ = fmt.Fprintln(authPromptWriter(ctx), "Could not start the default browser. Open the URL above to continue.")
 		}
-		auth.AWSSSOSession, err = login.Complete(deadline)
+		auth.AWSSSOSession, err = login.Complete(omnisdk.ClientFromContext(deadline))
 		return err
 	}
 	config.ClientID, config.ClientIDEnvVar = auth.ClientID, auth.ClientIDEnvVar
 	config.TokenURLEnvVar, config.ScopesEnvVar = auth.TokenURLEnvVar, auth.ScopesEnvVar
-	login, prompt, err := config.BeginAzureDeviceLogin(deadline)
+	login, prompt, err := config.BeginAzureDeviceLogin(omnisdk.ClientFromContext(deadline))
 	if err != nil {
 		return err
 	}
 	if err = writeDevicePrompt(ctx, prompt); err != nil {
 		return err
 	}
-	auth.OAuthSession, err = login.Complete(deadline)
+	auth.OAuthSession, err = login.Complete(omnisdk.ClientFromContext(deadline))
 	return err
 }
 

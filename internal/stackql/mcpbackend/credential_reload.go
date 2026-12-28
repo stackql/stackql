@@ -13,6 +13,7 @@ import (
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 
 	"github.com/stackql/stackql/internal/stackql/envfile"
+	"github.com/stackql/stackql/internal/stackql/handler"
 	"github.com/stackql/stackql/internal/stackql/intrinsic"
 	mcp_dto "github.com/stackql/stackql/pkg/mcp_server/dto"
 )
@@ -184,8 +185,12 @@ func (b *stackqlMCPService) ReloadCredentials(
 	ctx context.Context,
 	input mcp_dto.CredentialsReloadInput,
 ) (mcp_dto.CredentialsReloadDTO, error) {
-	if manager := b.handlerCtx.GetAccessManager(); manager != nil {
-		_, protected, cancel, err := manager.Establish(ctx)
+	// Keep the provider caches shared for invalidation, but bind the caller only to this request.
+	request := *b
+	request.handlerCtx = b.handlerCtx.Clone()
+	ctx = transportContext(ctx)
+	if manager := request.handlerCtx.GetAccessManager(); manager != nil {
+		caller, protected, cancel, err := manager.Establish(ctx)
 		if err != nil {
 			return mcp_dto.CredentialsReloadDTO{}, err
 		}
@@ -193,7 +198,19 @@ func (b *stackqlMCPService) ReloadCredentials(
 		if err = authorization.Check(protected, "host/credentials", "reload"); err != nil {
 			return mcp_dto.CredentialsReloadDTO{}, err
 		}
+		request.handlerCtx.SetCaller(caller)
+		ctx = protected
 	}
+	call, err := handler.BeginCall(request.handlerCtx, ctx)
+	if err != nil {
+		return mcp_dto.CredentialsReloadDTO{}, err
+	}
+	defer call.Close()
+	request.handlerCtx.SetExecutionContext(call)
+	return request.reloadCredentials(input)
+}
+
+func (b *stackqlMCPService) reloadCredentials(input mcp_dto.CredentialsReloadInput) (mcp_dto.CredentialsReloadDTO, error) {
 	rv := mcp_dto.CredentialsReloadDTO{
 		EnvFile:   b.envFile,
 		Providers: []mcp_dto.ProviderCredentialStatusDTO{},

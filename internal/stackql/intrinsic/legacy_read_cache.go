@@ -83,7 +83,7 @@ func (c *legacyNamespaceCache) Lookup(ctx context.Context, key rowcache.Key) (ro
 func (c *legacyNamespaceCache) requestEncoding(canonical string, key rowcache.Key) (string, error) {
 	var encoded strings.Builder
 
-	declared, err := omnisdk.DescribeTable(registryRoot(c.host), UnstablePrefix+canonical)
+	declared, err := omnisdk.DescribeTable(clientCall(c.host), registryRoot(c.host), UnstablePrefix+canonical)
 	if err != nil {
 		return "", err
 	}
@@ -193,7 +193,8 @@ func (c *legacyNamespaceCache) metadata(canonical, method string) (string, []str
 	if err != nil {
 		return "", nil, err
 	}
-	signature, err := omnisdk.DescribeMethod(registryRoot(c.host), UnstablePrefix+canonical, method, opts...)
+	signature, err := omnisdk.DescribeMethod(clientCall(c.host), registryRoot(c.host),
+		UnstablePrefix+canonical, method, opts...)
 	if err != nil {
 		return "", nil, err
 	}

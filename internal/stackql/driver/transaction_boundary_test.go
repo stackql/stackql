@@ -57,7 +57,12 @@ func TestTransactionParseFailureBlocksCommitUntilRollback(t *testing.T) {
 		if !active {
 			t.Fatal("aborted transaction lost recovery state")
 		}
-		state, err := session.Status(context.Background(), handle)
+		call, err := handler.BeginCall(hc, hc.GetExecutionContext())
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := session.Status(call, handle)
+		call.Close()
 		if err != nil || state.Status != "aborted" {
 			t.Fatal(state, err)
 		}
