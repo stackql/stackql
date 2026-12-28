@@ -31,7 +31,7 @@ func resolvedStarColumns(ctx queryContext, source translatedSource, star *sqlpar
 	if err != nil {
 		return nil, err
 	}
-	resolved, err := omnisdk.ResolveIn(q, tables, dialect.catalogue())
+	resolved, err := omnisdk.ResolveIn(clientCall(ctx), q, tables, dialect.catalogue())
 	if err != nil {
 		return nil, err
 	}

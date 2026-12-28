@@ -39,12 +39,12 @@ components:
 	if err := os.WriteFile(filepath.Join(dir, "s.yaml"), []byte(document), 0600); err != nil {
 		t.Fatal(err)
 	}
-	table, err := omnisdk.DescribeTable(dir, "stackql_unstable_p.s.items")
+	table, err := omnisdk.DescribeTable(testCall(nil), dir, "stackql_unstable_p.s.items")
 	if err != nil {
 		t.Fatal(err)
 	}
 	tables := map[string]omnisdk.Table{"i": table}
-	methods, err := omnisdk.DocMethods(dir, "p", "s", "items")
+	methods, err := omnisdk.DocMethods(testCall(nil), dir, "p", "s", "items")
 	if err != nil || len(methods) != 1 {
 		t.Fatalf("methods=%v err=%v", methods, err)
 	}

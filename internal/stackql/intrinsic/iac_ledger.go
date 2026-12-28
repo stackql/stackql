@@ -1,7 +1,6 @@
 package intrinsic
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,7 +12,7 @@ import (
 
 // A capability check permits a clear upgrade error with an older published SDK.
 type ledgerReader interface {
-	Read(context.Context) ([]omnisdk.Row, error)
+	Read(omnisdk.ClientContext) ([]omnisdk.Row, error)
 }
 
 type ledgerReadPlan struct {
@@ -21,7 +20,7 @@ type ledgerReadPlan struct {
 	resource string
 }
 
-func (p ledgerReadPlan) Open(ctx context.Context) (omnisdk.Rows, error) {
+func (p ledgerReadPlan) Open(ctx omnisdk.ClientContext) (omnisdk.Rows, error) {
 	rows, err := p.reader.Read(ctx)
 	if err != nil {
 		return nil, err

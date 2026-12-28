@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
@@ -55,14 +56,16 @@ func identitySelect(ctx queryContext, node *sqlparser.Select) (func() internaldt
 	}
 	row := map[string]interface{}{}
 	var columns []string
-	for _, expression := range node.SelectExprs {
+	projection := *node
+	projection.SelectExprs = slices.Clone(node.SelectExprs)
+	for i, expression := range node.SelectExprs {
 		expr, ok := expression.(*sqlparser.AliasedExpr)
 		if !ok {
-			return nil, false
+			continue
 		}
 		function, ok := expr.Expr.(*sqlparser.FuncExpr)
 		if !ok || len(function.Exprs) != 0 || !function.Qualifier.IsEmpty() {
-			return nil, false
+			continue
 		}
 		name := strings.ToLower(function.Name.GetRawVal())
 		var value string
@@ -73,19 +76,33 @@ func identitySelect(ctx queryContext, node *sqlparser.Select) (func() internaldt
 			data, _ := json.Marshal(host.GetCaller().Principal().Groups())
 			value = string(data)
 		default:
-			return nil, false
+			continue
 		}
 		output := expr.As.GetRawVal()
 		if output == "" {
 			output = name
 		}
+		replacement := *expr
+		replacement.Expr = sqlparser.NewStrVal([]byte(value))
+		if replacement.As.GetRawVal() == "" {
+			replacement.As = sqlparser.NewColIdent(output)
+		}
+		projection.SelectExprs[i] = &replacement
 		columns = append(columns, output)
 		row[output] = value
 	}
 	if len(columns) == 0 {
 		return nil, false
 	}
+	if len(columns) != len(node.SelectExprs) || node.Where != nil || node.Limit != nil ||
+		node.Having != nil || len(node.GroupBy) > 0 {
+		return statementReadFunc(ctx, &projection), true
+	}
 	return func() internaldto.ExecutorOutput {
 		return prepare(ctx, columns, map[string]map[string]interface{}{"0": row}, util.DefaultRowSort)
 	}, true
+}
+
+func clientCall(ctx queryContext) omnisdk.ClientContext {
+	return omnisdk.ClientFromContext(executionContext(ctx))
 }

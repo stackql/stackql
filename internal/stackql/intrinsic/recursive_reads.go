@@ -29,7 +29,7 @@ func recursiveRequestLimit(ctx queryContext) int {
 
 type recursiveReadPlan derivedOpener
 
-func (p recursiveReadPlan) Open(ctx context.Context) (omnisdk.Rows, error) {
+func (p recursiveReadPlan) Open(ctx omnisdk.ClientContext) (omnisdk.Rows, error) {
 	return p(ctx, nil)
 }
 
@@ -99,7 +99,7 @@ func planRecursiveRead(ctx queryContext, stmt sqlparser.SelectStatement, current
 		return nil, nil, err
 	}
 	return outputs, func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
-		return plan.Open(runCtx)
+		return plan.Open(omnisdk.ClientFromContext(runCtx))
 	}, nil
 }
 

@@ -28,7 +28,8 @@ func execPlan(ctx queryContext, node *sqlparser.Exec) (omnisdk.Plan, omnisdk.Met
 	if err != nil {
 		return nil, nil, err
 	}
-	signature, err := omnisdk.DescribeMethod(registryRoot(ctx), providerAddress(ctx, address), method, opts...)
+	signature, err := omnisdk.DescribeMethod(clientCall(ctx), registryRoot(ctx),
+		providerAddress(ctx, address), method, opts...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -62,7 +63,7 @@ func execPlan(ctx queryContext, node *sqlparser.Exec) (omnisdk.Plan, omnisdk.Met
 	if err != nil {
 		return nil, nil, err
 	}
-	plan, err := omnisdk.NewGraphQuery(registryRoot(ctx), graph, args)
+	plan, err := omnisdk.NewGraphQuery(clientCall(ctx), registryRoot(ctx), graph, args)
 	return plan, signature, err
 }
 
@@ -105,7 +106,7 @@ func execFunc(ctx queryContext, node *sqlparser.Exec) func() internaldto.Executo
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
-		rows, err := plan.Open(executionContext(ctx))
+		rows, err := plan.Open(clientCall(ctx))
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
@@ -203,7 +204,7 @@ func execRelation(
 	}
 	relation, err := omnisdk.NewRelation(handle, nil, columns,
 		func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
-			return plan.Open(runCtx)
+			return plan.Open(omnisdk.ClientFromContext(runCtx))
 		})
 	if err != nil {
 		return nil, err

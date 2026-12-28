@@ -1,0 +1,23 @@
+image: ""
+secretName: ""
+storageClass: ""
+# Optional pre-provisioned shared volume with coherent locks and storage fencing.
+standbyClaim: ""
+capacity: 10Gi
+hardened: false
+secretProviderClass: ""
+clientNamespace: ""
+collector: ""
+collectorNamespace: ""
+governance:
+  host: 32
+  queue: 512
+  tenant: 16
+  principal: 8
+  provider: 8
+  providerInterval: 20ms
+  requests: 500
+  bytes: 134217728
+  timeout: 60s
+  latchDir: locks
+  protect: []

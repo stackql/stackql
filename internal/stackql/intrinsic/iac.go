@@ -95,7 +95,7 @@ func convergeFunc(
 			return internaldto.NewErroneousExecutorOutput(argsErr)
 		}
 		args.Inputs, args.Environment, args.IACPrune = inputs, environment, prune
-		plan, planErr := omnisdk.Prepare(registryRoot(ctx), omnisdk.DesiredState(resources), ledger, args)
+		plan, planErr := omnisdk.Prepare(clientCall(ctx), registryRoot(ctx), omnisdk.DesiredState(resources), ledger, args)
 		if planErr != nil {
 			return internaldto.NewErroneousExecutorOutput(planErr)
 		}
@@ -130,7 +130,7 @@ func destroyFunc(
 		if argsErr != nil {
 			return internaldto.NewErroneousExecutorOutput(argsErr)
 		}
-		plan, planErr := omnisdk.Prepare(registryRoot(ctx), omnisdk.Destroy(keys...), ledger, args)
+		plan, planErr := omnisdk.Prepare(clientCall(ctx), registryRoot(ctx), omnisdk.Destroy(keys...), ledger, args)
 		if planErr != nil {
 			return internaldto.NewErroneousExecutorOutput(planErr)
 		}
@@ -153,7 +153,15 @@ func iacLedgerConfig(
 	if rootErr != nil {
 		return nil, rootErr
 	}
-	state, stateErr := resolveStateDir(root, popPredicate(params, statePredicate))
+	stateName := popPredicate(params, statePredicate)
+	if host, ok := ctx.(interface{ GetCaller() authorization.Session }); ok && host.GetCaller() != nil {
+		attrs := host.GetCaller().Principal().Attributes()
+		if name, marked := attrs["sandbox"]; marked && (name == "" || name != attrs["tenant"] ||
+			name != stateName || name != collection) {
+			return nil, authorization.ErrDenied
+		}
+	}
+	state, stateErr := resolveStateDir(root, stateName)
 	if stateErr != nil {
 		return nil, fmt.Errorf("relation '%s': '%s' %w", relation, statePredicate, stateErr)
 	}

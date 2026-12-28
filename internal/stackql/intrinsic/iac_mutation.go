@@ -197,7 +197,7 @@ func streamIaCMutation(
 	if len(returning) > 0 {
 		return streamPlan(ctx, plan, relation, returning)
 	}
-	rows, err := plan.Open(executionContext(ctx))
+	rows, err := plan.Open(clientCall(ctx))
 	if err != nil {
 		return internaldto.NewErroneousExecutorOutput(err)
 	}

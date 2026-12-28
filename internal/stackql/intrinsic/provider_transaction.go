@@ -35,7 +35,7 @@ func ProviderTransactionMutation(ctx queryContext, stmt sqlparser.Statement) err
 func RollbackProviderTransaction(
 	ctx queryContext, session *omnisdk.TransactionSession, handle omnisdk.TransactionHandle,
 ) error {
-	cfg, err := session.Configuration(executionContext(ctx), handle)
+	cfg, err := session.Configuration(clientCall(ctx), handle)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func RollbackProviderTransaction(
 	if err != nil {
 		return err
 	}
-	return session.Rollback(executionContext(ctx), handle, registryRoot(ctx), args)
+	return session.Rollback(clientCall(ctx), handle, registryRoot(ctx), args)
 }
 
 // ProviderTransactionControlQuery identifies only the fixed, authorized control
@@ -96,7 +96,7 @@ func providerTransactionControlFunc(
 		if controlErr := applyTransactionControl(ctx, node, relation, session, handle); controlErr != nil {
 			return internaldto.NewErroneousExecutorOutput(controlErr)
 		}
-		snapshot, err := session.Status(executionContext(ctx), handle)
+		snapshot, err := session.Status(clientCall(ctx), handle)
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
@@ -139,7 +139,7 @@ func OpenProviderTransaction(
 	if err != nil {
 		return omnisdk.TransactionHandle{}, err
 	}
-	return session.BeginWithRegistry(executionContext(ctx), cfg, registryRoot(ctx), args)
+	return session.BeginWithRegistry(clientCall(ctx), cfg, registryRoot(ctx), args)
 }
 
 func applyTransactionControl(ctx queryContext, node *sqlparser.Select, relation string,
@@ -155,7 +155,7 @@ func applyTransactionControl(ctx queryContext, node *sqlparser.Select, relation 
 	if err != nil {
 		return err
 	}
-	return session.Recover(executionContext(ctx), handle, recovery)
+	return session.Recover(clientCall(ctx), handle, recovery)
 }
 
 func transactionRecoveryInputs(node *sqlparser.Select) (omnisdk.TransactionRecovery, error) {
@@ -204,7 +204,7 @@ func planProviderTransaction(ctx queryContext, translated docQuery, registry str
 	if !active {
 		return nil, false, nil
 	}
-	cfg, err := session.Configuration(executionContext(ctx), handle)
+	cfg, err := session.Configuration(clientCall(ctx), handle)
 	if err != nil {
 		return nil, true, err
 	}

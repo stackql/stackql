@@ -1,0 +1,5 @@
+apiVersion: v2
+name: stackql
+type: application
+version: 0.1.0
+description: Single-writer stackql server with mutual TLS

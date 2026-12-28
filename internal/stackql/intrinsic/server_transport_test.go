@@ -41,7 +41,7 @@ components:
 			t.Fatal(err)
 		}
 	}
-	table, err := omnisdk.DescribeTable(dir, "stackql_unstable_p.s.items")
+	table, err := omnisdk.DescribeTable(testCall(nil), dir, "stackql_unstable_p.s.items")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ components:
 		if bindingErr != nil {
 			t.Fatal(bindingErr)
 		}
-		resolved, resolveErr := omnisdk.Resolve(bound, map[string]omnisdk.Table{"i": table})
+		resolved, resolveErr := omnisdk.Resolve(testCall(nil), bound, map[string]omnisdk.Table{"i": table})
 		if resolveErr != nil {
 			t.Fatal(resolveErr)
 		}
@@ -81,7 +81,7 @@ components:
 	if len(bound.Where()) != 1 {
 		t.Fatal("host substituted scope defaults")
 	}
-	methods, err := omnisdk.DocMethods(dir, "p", "s", "items")
+	methods, err := omnisdk.DocMethods(testCall(nil), dir, "p", "s", "items")
 	if err != nil {
 		t.Fatal(err)
 	}

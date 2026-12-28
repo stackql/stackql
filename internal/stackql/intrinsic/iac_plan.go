@@ -23,7 +23,7 @@ func iacPlanColumns() []column {
 
 type iacPreviewPlan func(context.Context) (omnisdk.ChangeSet, error)
 
-func (preview iacPreviewPlan) Open(ctx context.Context) (omnisdk.Rows, error) {
+func (preview iacPreviewPlan) Open(ctx omnisdk.ClientContext) (omnisdk.Rows, error) {
 	set, err := preview(ctx)
 	if err != nil {
 		return nil, err
@@ -79,7 +79,8 @@ func iacPlanSelect(ctx queryContext, node *sqlparser.Select) func() internaldto.
 		}
 		args.IACPrune = prune
 		preview := iacPreviewPlan(func(execution context.Context) (omnisdk.ChangeSet, error) {
-			return omnisdk.Preview(execution, registryRoot(ctx), omnisdk.DesiredState(resources), wal, args)
+			return omnisdk.Preview(omnisdk.ClientFromContext(execution), registryRoot(ctx),
+				omnisdk.DesiredState(resources), wal, args)
 		})
 		return streamPlan(ctx, preview, planRelation, node.SelectExprs, iacPlanColumns()...)
 	}
@@ -115,7 +116,7 @@ func iacPlanInsert(
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
-		plan, err := omnisdk.ApplyChangeSet(registryRoot(ctx), set, wal, args)
+		plan, err := omnisdk.ApplyChangeSet(clientCall(ctx), registryRoot(ctx), set, wal, args)
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -509,6 +510,12 @@ func requestPrincipal(ctx context.Context, extra *mcp.RequestExtra) string {
 }
 
 type httpPrincipalKey struct{}
+
+// IsHTTPCall distinguishes remote requests from local stdio invocations.
+func IsHTTPCall(ctx context.Context) bool {
+	_, ok := ctx.Value(httpPrincipalKey{}).(string)
+	return ok || auth.TokenInfoFromContext(ctx) != nil || ctx.Value(http.ServerContextKey) != nil
+}
 
 // withHTTPPrincipal records the authenticated HTTP caller on the request.
 func withHTTPPrincipal(principal string, next http.Handler) http.Handler {

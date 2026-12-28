@@ -10,15 +10,15 @@ import (
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 )
 
-func (gp *GenericProvider) CheckCredentialFile(authCtx *dto.AuthCtx) error {
-	return omnisdk.NewCredential(gp.GetProviderString(), *dto.OmniAuth(authCtx)).Check()
+func (gp *GenericProvider) CheckCredentialFile(call omnisdk.ClientContext, authCtx *dto.AuthCtx) error {
+	return omnisdk.NewCredential(gp.GetProviderString(), *dto.OmniAuth(authCtx)).Check(call)
 }
 
-func (gp *GenericProvider) ShowAuth(authCtx *dto.AuthCtx) (*omnisdk.AuthMetadata, error) {
+func (gp *GenericProvider) ShowAuth(call omnisdk.ClientContext, authCtx *dto.AuthCtx) (*omnisdk.AuthMetadata, error) {
 	if authCtx == nil {
 		return nil, errors.New(constants.NotAuthenticatedShowStr)
 	}
-	principal, err := omnisdk.NewCredential(gp.GetProviderString(), *dto.OmniAuth(authCtx)).Principal()
+	principal, err := omnisdk.NewCredential(gp.GetProviderString(), *dto.OmniAuth(authCtx)).Principal(call)
 	if err != nil {
 		return nil, err
 	}

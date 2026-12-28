@@ -20,7 +20,7 @@ func sleepFunc(ctx queryContext, node *sqlparser.Sleep) func() internaldto.Execu
 		if err != nil {
 			return internaldto.NewExecutorOutput(nil, nil, nil, nil, err)
 		}
-		rows, err := planned.Open(executionContext(ctx))
+		rows, err := planned.Open(clientCall(ctx))
 		if err != nil {
 			return internaldto.NewExecutorOutput(nil, nil, nil, nil, err)
 		}

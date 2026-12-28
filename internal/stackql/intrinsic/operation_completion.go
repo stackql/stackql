@@ -199,11 +199,11 @@ func readCompletionLink(
 		return nil, err
 	}
 	args.HTTPReadErrors = nil // Completion absence remains an unknown outcome.
-	plan, err := omnisdk.NewSelectFromCatalog(root, address, args)
+	plan, err := omnisdk.NewSelectFromCatalog(clientCall(ctx), root, address, args)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := plan.Open(runCtx)
+	rows, err := plan.Open(omnisdk.ClientFromContext(runCtx))
 	if err != nil {
 		return nil, err
 	}

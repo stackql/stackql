@@ -150,6 +150,7 @@ type portalMeta struct {
 }
 
 type basicStackQLDriver struct {
+	postgresBinding func(context.Context) context.Context
 	debugBuf        *bytes.Buffer
 	handlerCtx      handler.HandlerContext
 	txnOrchestrator transaction.Orchestrator
@@ -174,7 +175,12 @@ func (dr *basicStackQLDriver) CloneSQLBackend() sqlbackend.ISQLBackend {
 
 //nolint:revive // TODO: review
 func (dr *basicStackQLDriver) HandleSimpleQuery(ctx context.Context, query string) (sqldata.ISQLResultStream, error) {
-	dr.handlerCtx.SetExecutionContext(accessmanagement.WithEvidence(ctx, authentication.Evidence{}))
+	if dr.postgresBinding != nil {
+		ctx = dr.postgresBinding(ctx)
+	} else if !accessmanagement.Remote(ctx) {
+		ctx = accessmanagement.WithEvidence(ctx, authentication.Evidence{})
+	}
+	dr.handlerCtx.SetExecutionContext(ctx)
 	dr.handlerCtx.SetRawQuery(query)
 	if isEmptyStatement(query) {
 		// Mirrors PostgreSQL's EmptyQueryResponse: a statement containing only
@@ -342,4 +348,9 @@ func (dr *basicStackQLDriver) processQueryOrQueries(
 	handlerCtx handler.HandlerContext,
 ) ([]internaldto.ExecutorOutput, bool) {
 	return dr.txnOrchestrator.ProcessQueryOrQueries(handlerCtx)
+}
+
+// BindPostgres attaches the transport verifier before processing statements.
+func (dr *basicStackQLDriver) BindPostgres(bind func(context.Context) context.Context) {
+	dr.postgresBinding = bind
 }

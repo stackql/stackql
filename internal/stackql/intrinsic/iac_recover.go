@@ -1,7 +1,6 @@
 package intrinsic
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -10,7 +9,7 @@ import (
 )
 
 type ledgerRecoverer interface {
-	Recover(context.Context, string, string, string, string, omnisdk.Args) ([]omnisdk.Row, error)
+	Recover(omnisdk.ClientContext, string, string, string, string, omnisdk.Args) ([]omnisdk.Row, error)
 }
 
 type ledgerRecoveryPlan struct {
@@ -19,7 +18,7 @@ type ledgerRecoveryPlan struct {
 	args                                 omnisdk.Args
 }
 
-func (p ledgerRecoveryPlan) Open(ctx context.Context) (omnisdk.Rows, error) {
+func (p ledgerRecoveryPlan) Open(ctx omnisdk.ClientContext) (omnisdk.Rows, error) {
 	rows, err := p.recoverer.Recover(ctx, p.resource, p.outcome, p.identity, p.version, p.args)
 	if err != nil {
 		return nil, err

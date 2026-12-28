@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+
 	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/buildinfo"
@@ -233,7 +235,7 @@ func NewShowInstructionExecutor(
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
-		metadata, err := prov.ShowAuth(authCtx)
+		metadata, err := prov.ShowAuth(omnisdk.ClientFromContext(handlerCtx.GetExecutionContext()), authCtx)
 		if err != nil {
 			return internaldto.NewErroneousExecutorOutput(err)
 		}

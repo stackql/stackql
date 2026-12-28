@@ -40,8 +40,8 @@ func requiredParamNames(method omnisdk.Method) []string {
 	return names
 }
 
-func dataTables() ([]table, error) {
-	resources, err := omnisdk.Default().Resources(".*")
+func dataTables(ctx queryContext) ([]table, error) {
+	resources, err := omnisdk.Default().Resources(clientCall(ctx), ".*")
 	if err != nil {
 		return nil, fmt.Errorf("intrinsic: cannot read omnisdk catalog: %w", err)
 	}
@@ -75,8 +75,8 @@ func schemaColumns(schema map[string]any) []column {
 	return cols
 }
 
-func lookupDataRelation(name string) (omnisdk.Resource, bool) {
-	resources, err := omnisdk.Default().Resources(".*")
+func lookupDataRelation(ctx queryContext, name string) (omnisdk.Resource, bool) {
+	resources, err := omnisdk.Default().Resources(clientCall(ctx), ".*")
 	if err != nil {
 		return omnisdk.Resource{}, false
 	}
@@ -88,8 +88,8 @@ func lookupDataRelation(name string) (omnisdk.Resource, bool) {
 	return omnisdk.Resource{}, false
 }
 
-func pickMethod(resourcePath string, params map[string]string) (omnisdk.Method, error) {
-	methods, err := omnisdk.Default().Methods(resourcePath)
+func pickMethod(call omnisdk.ClientContext, resourcePath string, params map[string]string) (omnisdk.Method, error) {
+	methods, err := omnisdk.Default().Methods(call, resourcePath)
 	if err != nil {
 		return omnisdk.Method{}, err
 	}
@@ -158,7 +158,7 @@ func apiRequestTimeout(ctx queryContext) time.Duration {
 func openStream(
 	ctx queryContext, resourcePath string, params map[string]string,
 	exprs sqlparser.SelectExprs) (*rowStream, error) {
-	method, err := pickMethod(resourcePath, params)
+	method, err := pickMethod(clientCall(ctx), resourcePath, params)
 	if err != nil {
 		return nil, err
 	}
@@ -181,11 +181,11 @@ func openStream(
 	if err = configureCaller(ctx, &args); err != nil {
 		return nil, err
 	}
-	plan, err := omnisdk.Default().New(method.Path, args)
+	plan, err := omnisdk.Default().New(clientCall(ctx), method.Path, args)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := plan.Open(executionContext(ctx))
+	rows, err := plan.Open(clientCall(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func selectFunc(
 		!IsProvider(resolveProvider(tableName.QualifierSecond.GetRawVal(), currentProvider)) {
 		return nil, false
 	}
-	resource, ok := lookupDataRelation(tableName.Name.GetRawVal())
+	resource, ok := lookupDataRelation(ctx, tableName.Name.GetRawVal())
 	if !ok {
 		return nil, false
 	}
@@ -591,16 +591,16 @@ type relationMethod struct {
 	sqlVerb        string
 }
 
-func (t table) methods() []relationMethod {
+func (t table) methods(ctx queryContext) []relationMethod {
 	viewMethod := []relationMethod{{
 		name:        selectMethodName,
 		description: "select-only intrinsic method",
 	}}
-	resource, ok := lookupDataRelation(t.name)
+	resource, ok := lookupDataRelation(ctx, t.name)
 	if !ok {
 		return viewMethod
 	}
-	sdkMethods, err := omnisdk.Default().Methods(resource.Path)
+	sdkMethods, err := omnisdk.Default().Methods(clientCall(ctx), resource.Path)
 	if err != nil {
 		return viewMethod
 	}
@@ -615,12 +615,12 @@ func (t table) methods() []relationMethod {
 	return out
 }
 
-func (t table) methodColumns(methodName string) ([]column, bool) {
-	resource, ok := lookupDataRelation(t.name)
+func (t table) methodColumns(ctx queryContext, methodName string) ([]column, bool) {
+	resource, ok := lookupDataRelation(ctx, t.name)
 	if !ok {
 		return nil, false
 	}
-	sdkMethods, err := omnisdk.Default().Methods(resource.Path)
+	sdkMethods, err := omnisdk.Default().Methods(clientCall(ctx), resource.Path)
 	if err != nil {
 		return nil, false
 	}
@@ -675,7 +675,7 @@ func providerAuthByProvider(ctx queryContext, cloud string) (map[string]*omnisdk
 	}
 	credential := sessionAuth(ctx, authCtx)
 	if authCtx.OAuthSession != nil {
-		bearer, err := authCtx.OAuthSession.Auth(credentialDestinations(ctx, cloud))
+		bearer, err := authCtx.OAuthSession.Auth(omnisdk.ClientFromContext(credentialDestinations(ctx, cloud)))
 		if err != nil {
 			return nil, err
 		}

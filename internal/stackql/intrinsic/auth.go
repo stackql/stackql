@@ -74,10 +74,10 @@ func authenticateCandidate(ctx queryContext, provider string, candidate *dto.Aut
 		return interactiveOAuthLogin(ctx, provider, candidate)
 	}
 	credential := omnisdk.NewCredential(provider, *dto.OmniAuth(candidate))
-	if err := credential.Check(); err != nil {
+	if err := credential.Check(clientCall(ctx)); err != nil {
 		return err
 	}
-	if principal, err := credential.Principal(); err == nil {
+	if principal, err := credential.Principal(clientCall(ctx)); err == nil {
 		candidate.ID = principal
 	}
 	return nil
@@ -93,7 +93,7 @@ func authRevokeFunc(ctx queryContext, node *sqlparser.AuthRevoke) func() interna
 		defer cancel()
 		switch {
 		case strings.EqualFold(configured.Type, dto.AuthAWSIdentityCenter):
-			err = sessionAuth(ctx, configured).RevokeAWSSSO(deadline)
+			err = sessionAuth(ctx, configured).RevokeAWSSSO(omnisdk.ClientFromContext(deadline))
 			if err == nil && configured.AWSSSOSession != nil {
 				configured.AWSSSOSession.Close()
 				configured.AWSSSOSession = nil
@@ -102,7 +102,7 @@ func authRevokeFunc(ctx queryContext, node *sqlparser.AuthRevoke) func() interna
 			configured.OAuthSession.Close()
 			configured.OAuthSession = nil
 		default:
-			err = omnisdk.NewCredential(node.Provider, *dto.OmniAuth(configured)).Revoke(deadline)
+			err = omnisdk.NewCredential(node.Provider, *dto.OmniAuth(configured)).Revoke(omnisdk.ClientFromContext(deadline))
 		}
 		if err == nil {
 			configured.Active, configured.ID = false, ""

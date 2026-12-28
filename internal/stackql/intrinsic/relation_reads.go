@@ -163,7 +163,7 @@ func planDerivedRead(
 		return nil, nil, err
 	}
 	open := func(runCtx context.Context, _ map[string]any) (omnisdk.Rows, error) {
-		return plan.Open(runCtx)
+		return plan.Open(omnisdk.ClientFromContext(runCtx))
 	}
 	return translated.getOutputs(), open, nil
 }

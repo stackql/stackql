@@ -12,7 +12,12 @@ import (
 )
 
 func sessionTestHandler() *standardHandlerContext {
-	return &standardHandlerContext{providers: map[string]provider.IProvider{}, providersMapMutex: &sync.Mutex{}, authMapMutex: &sync.Mutex{}, sessionCtxMutex: &sync.Mutex{}, authContexts: dto.AuthContexts{}, executionContext: context.Background()}
+	factory := omnisdk.NewClientContextFactory(omnisdk.ClientOptions{TrustedLocal: true})
+	call, err := factory.NewCall(context.Background(), omnisdk.CallBinding{Issuer: "test", Subject: "test", Method: "test", Tenant: "test"})
+	if err != nil {
+		panic(err)
+	}
+	return &standardHandlerContext{clientFactory: factory, providers: map[string]provider.IProvider{}, providersMapMutex: &sync.Mutex{}, authMapMutex: &sync.Mutex{}, sessionCtxMutex: &sync.Mutex{}, authContexts: dto.AuthContexts{}, executionContext: call}
 }
 
 func TestProviderSessionBindings(t *testing.T) {
@@ -21,7 +26,7 @@ func TestProviderSessionBindings(t *testing.T) {
 	if err := hc.SetConfigAtPath("providers.production", binding, ""); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := hc.ProviderSessionArgs(context.Background())
+	snapshot, err := hc.ProviderSessionArgs(hc.GetExecutionContext())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +51,13 @@ func TestProviderSessionBindings(t *testing.T) {
 	if err := hc.SetConfigAtPath("providers.production.auth", nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hc.ProviderSessionArgs(context.Background()); err == nil {
+	if _, err := hc.ProviderSessionArgs(hc.GetExecutionContext()); err == nil {
 		t.Fatal("unset auth borrowed credentials")
 	}
 	if err := hc.SetConfigAtPath("providers.production", nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hc.ProviderSessionArgs(context.Background()); err != nil {
+	if _, err := hc.ProviderSessionArgs(hc.GetExecutionContext()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -112,6 +117,17 @@ func TestClientSessionsDoNotShareMutations(t *testing.T) {
 	parent.ReplaceAuthContext("widgets", &dto.AuthCtx{AuthConfig: omnisdk.AuthConfig{Type: "basic", Password: "original"}})
 	first := parent.NewClientContext().(*standardHandlerContext)
 	second := parent.NewClientContext().(*standardHandlerContext)
+	for _, child := range []*standardHandlerContext{first, second} {
+		if omnisdk.ClientFromContext(child.GetExecutionContext()) != nil {
+			t.Fatal("new client inherited caller")
+		}
+		call, err := BeginCall(child, t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = call.Close() })
+		child.SetExecutionContext(call)
+	}
 	if err := first.SetConfigAtPath("auth.widgets.password", "changed", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -123,12 +139,12 @@ func TestClientSessionsDoNotShareMutations(t *testing.T) {
 	if err := first.SetConfigAtPath("providers.private", binding, ""); err != nil {
 		t.Fatal(err)
 	}
-	args, err := second.ProviderSessionArgs(context.Background())
+	args, err := second.ProviderSessionArgs(second.GetExecutionContext())
 	if err != nil || len(args.ProviderAliases) != 0 {
 		t.Fatal("provider binding leaked across client sessions")
 	}
 	queryClone := first.Clone().(*standardHandlerContext)
-	args, err = queryClone.ProviderSessionArgs(context.Background())
+	args, err = queryClone.ProviderSessionArgs(queryClone.GetExecutionContext())
 	if err != nil || args.ProviderAliases["private"].Auth == nil {
 		t.Fatal("query clone lost its client session")
 	}
@@ -150,7 +166,7 @@ func TestClientProviderCachesAreIsolated(t *testing.T) {
 func TestProviderSessionRetainsPageLimit(t *testing.T) {
 	hc := sessionTestHandler()
 	hc.runtimeContext.HTTPPageLimit = 2
-	args, err := hc.ProviderSessionArgs(context.Background())
+	args, err := hc.ProviderSessionArgs(hc.GetExecutionContext())
 	if err != nil {
 		t.Fatal(err)
 	}

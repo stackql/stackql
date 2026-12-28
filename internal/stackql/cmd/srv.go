@@ -16,8 +16,10 @@ limitations under the License.
 package cmd
 
 import (
-	"github.com/spf13/cobra"
+	"crypto/tls"
+	"errors"
 
+	"github.com/spf13/cobra"
 	"github.com/stackql/stackql/internal/stackql/driver"
 	"github.com/stackql/stackql/internal/stackql/entryutil"
 	"github.com/stackql/stackql/internal/stackql/iqlerror"
@@ -52,12 +54,28 @@ var srvCmd = &cobra.Command{
 		iqlerror.PrintErrorAndExitOneIfError(err)
 		handlerCtx, err := entryutil.BuildHandlerContext(runtimeCtx, nil, queryCache, inputBundle, false)
 		iqlerror.PrintErrorAndExitOneIfError(err)
+		requireMTLS, err := cmd.Flags().GetBool("require-mtls")
+		iqlerror.PrintErrorAndExitOneIfError(err)
+		if requireMTLS {
+			manager := handlerCtx.GetAccessManager()
+			if manager == nil || manager.Mode() != "mtls" || mcpCfg == nil ||
+				mcpCfg.GetServerTransport() != "http" || mcpServerType != "http" {
+				iqlerror.PrintErrorAndExitOneIfError(errors.New("require-mtls requires mTLS IAM, PostgreSQL TLS and MCP HTTPS"))
+			}
+			_, err = tls.LoadX509KeyPair(mcpCfg.Server.TLSCertFile, mcpCfg.Server.TLSKeyFile)
+			iqlerror.PrintErrorAndExitOneIfError(err)
+		}
 		sbe := driver.NewStackQLDriverFactory(handlerCtx, runtimeCtx.PGSrvIsDebugNoticesEnabled)
-		server, err := psqlwire.MakeWireServer(sbe, runtimeCtx)
+		var server psqlwire.IWireServer
+		if manager := handlerCtx.GetAccessManager(); manager != nil {
+			server, err = psqlwire.NewAuthenticatedServer(sbe, runtimeCtx, manager)
+		} else {
+			server, err = psqlwire.MakeWireServer(sbe, runtimeCtx)
+		}
 		iqlerror.PrintErrorAndExitOneIfError(err)
 		if mcpServerType != "" {
 			go runMCPServer(handlerCtx.Clone(), mcpCfg)
 		}
-		server.Serve() //nolint:errcheck // TODO: investigate
+		iqlerror.PrintErrorAndExitOneIfError(server.Serve())
 	},
 }

@@ -11,8 +11,8 @@ import (
 var DummyAuth bool //nolint:gochecknoglobals // legacy test harness
 
 type IProvider interface {
-	CheckCredentialFile(*dto.AuthCtx) error
-	ShowAuth(*dto.AuthCtx) (*omnisdk.AuthMetadata, error)
+	CheckCredentialFile(omnisdk.ClientContext, *dto.AuthCtx) error
+	ShowAuth(omnisdk.ClientContext, *dto.AuthCtx) (*omnisdk.AuthMetadata, error)
 	GetProviderString() string
 	GetProvider() (registry.ProviderDocument, error)
 	PersistStaticExternalSQLDataSource(dto.RuntimeCtx) error

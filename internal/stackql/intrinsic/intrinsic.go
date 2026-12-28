@@ -40,8 +40,8 @@ type table struct {
 	columns     []column
 }
 
-func allTables() ([]table, error) {
-	return dataTables()
+func allTables(ctx queryContext) ([]table, error) {
+	return dataTables(ctx)
 }
 
 type queryContext interface {
@@ -149,11 +149,11 @@ func isService(providerName, serviceStr, currentProvider string) bool {
 	return strings.EqualFold(serviceStr, auditService)
 }
 
-func lookupTable(providerName, serviceStr, resourceStr, currentProvider string) (table, bool) {
+func lookupTable(ctx queryContext, providerName, serviceStr, resourceStr, currentProvider string) (table, bool) {
 	if !isService(providerName, serviceStr, currentProvider) {
 		return table{}, false
 	}
-	registry, err := allTables()
+	registry, err := allTables(ctx)
 	if err != nil {
 		return table{}, false
 	}
@@ -227,7 +227,7 @@ func showFunc(
 				return showDocMethods(ctx, bundle, service, resource, extended, isUnstable)
 			}, true
 		}
-		tbl, ok := lookupTable(
+		tbl, ok := lookupTable(ctx,
 			node.OnTable.QualifierSecond.GetRawVal(),
 			node.OnTable.Qualifier.GetRawVal(),
 			node.OnTable.Name.GetRawVal(),
@@ -258,7 +258,7 @@ func describeTableFunc(
 				node.Table.Name.GetRawVal(), "", isExtended(node.Extended))
 		}, true
 	}
-	tbl, ok := lookupTable(
+	tbl, ok := lookupTable(ctx,
 		node.Table.QualifierSecond.GetRawVal(),
 		node.Table.Qualifier.GetRawVal(),
 		node.Table.Name.GetRawVal(),
@@ -282,7 +282,7 @@ func describeMethodFunc(
 				node.Resource.GetRawVal(), node.Method.GetRawVal(), isExtended(node.Extended))
 		}, true
 	}
-	tbl, ok := lookupTable(
+	tbl, ok := lookupTable(ctx,
 		node.Provider.GetRawVal(),
 		node.Service.GetRawVal(),
 		node.Resource.GetRawVal(),
@@ -292,7 +292,7 @@ func describeMethodFunc(
 		return nil, false
 	}
 	methodName := node.Method.GetRawVal()
-	columns, ok := tbl.methodColumns(methodName)
+	columns, ok := tbl.methodColumns(ctx, methodName)
 	if !ok {
 		return func() internaldto.ExecutorOutput {
 			return internaldto.NewErroneousExecutorOutput(
@@ -337,7 +337,7 @@ func showServices(ctx queryContext, extended bool) internaldto.ExecutorOutput {
 }
 
 func showResources(ctx queryContext, serviceStr string, extended bool) internaldto.ExecutorOutput {
-	all, err := allTables()
+	all, err := allTables(ctx)
 	if err != nil {
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
@@ -367,7 +367,7 @@ func showMethods(ctx queryContext, tbl table, extended bool) internaldto.Executo
 		columnOrder = append(columnOrder, "description")
 	}
 	rows := make(map[string]map[string]interface{})
-	for i, meth := range tbl.methods() {
+	for i, meth := range tbl.methods(ctx) {
 		row := map[string]interface{}{
 			"MethodName":     meth.name,
 			"RequiredParams": strings.Join(meth.requiredParams, ", "),

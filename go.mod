@@ -25,13 +25,14 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.10.1
-	github.com/stackql-labs/omnisdk v0.1.16-beta23
+	github.com/stackql-labs/omnisdk v0.2.0-alpha01
 	github.com/stackql/go-suffix-map v0.0.1-alpha02
-	github.com/stackql/psql-wire v0.1.2-beta02
+	github.com/stackql/psql-wire v0.2.0-alpha01
 	github.com/stackql/stackql-parser v0.0.17-alpha05
 	github.com/stackql/stackql-provider-registry v0.0.2-alpha01
 	github.com/stackql/stackql-provider-registry/signing v0.1.0-alpha01
 	github.com/stretchr/testify v1.12.1
+	github.com/xdg-go/scram v1.4.1
 	github.com/xo/dburl v0.23.2
 	golang.org/x/mod v0.38.0
 	golang.org/x/sync v0.22.0
@@ -72,8 +73,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.28.6 // indirect
 	github.com/aws/smithy-go v1.24.2 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
-	github.com/casbin/casbin/v2 v2.135.0 // indirect
-	github.com/casbin/govaluate v1.3.0 // indirect
+	github.com/casbin/casbin/v3 v3.12.0 // indirect
+	github.com/casbin/govaluate v1.10.1-0.20261119145852-7973ae37dc38 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
@@ -125,6 +126,7 @@ require (
 	github.com/spiffe/go-spiffe/v2 v2.7.0 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/subosito/gotenv v1.2.0 // indirect
+	github.com/xdg-go/stringprep v1.0.5 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/zeebo/xxh3 v1.0.2 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect

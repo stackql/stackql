@@ -52,7 +52,7 @@ func expandDocumentViews(
 		if err != nil {
 			return nil, err
 		}
-		view, exists, err := omnisdk.DocView(root, providerBundle(ctx, bundle), service, resource, opts...)
+		view, exists, err := omnisdk.DocView(clientCall(ctx), root, providerBundle(ctx, bundle), service, resource, opts...)
 		if err != nil {
 			return nil, err
 		}

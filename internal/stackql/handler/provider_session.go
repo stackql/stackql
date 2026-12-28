@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+	"github.com/stackql-labs/omnisdk/public/authorization"
 	"github.com/stackql-labs/omnisdk/public/secrets"
 	lrucache "github.com/stackql/stackql-parser/go/cache"
 	"github.com/stackql/stackql/internal/stackql/jsonpath"
@@ -96,11 +97,11 @@ func (state *providerSessionState) sessionArgs() omnisdk.Args {
 	return args
 }
 
-func (state *providerSessionState) initialize() error {
+func (state *providerSessionState) initialize(call omnisdk.ClientContext) error {
 	if state.client != nil {
 		return nil
 	}
-	client, err := omnisdk.NewClientSession(state.sessionArgs(), state.store)
+	client, err := omnisdk.NewClientSession(call, state.sessionArgs(), state.store)
 	if err != nil {
 		return err
 	}
@@ -112,13 +113,13 @@ func (state *providerSessionState) initialize() error {
 func (hc *standardHandlerContext) ProviderSessionArgs(ctx context.Context) (omnisdk.Args, error) {
 	state := hc.providerSessionState()
 	state.mu.Lock()
-	if err := state.initialize(); err != nil {
+	if err := state.initialize(omnisdk.ClientFromContext(ctx)); err != nil {
 		state.mu.Unlock()
 		return omnisdk.Args{}, err
 	}
 	client := state.client
 	state.mu.Unlock()
-	args, err := client.Snapshot(ctx)
+	args, err := client.Snapshot(omnisdk.ClientFromContext(ctx))
 	if err != nil {
 		return omnisdk.Args{}, err
 	}
@@ -162,6 +163,15 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 	default:
 		return false, nil
 	}
+	if hc.GetAccessManager() != nil {
+		call := omnisdk.ClientFromContext(hc.GetExecutionContext())
+		if call == nil || call.Policies().IAM().Caller() == nil {
+			return true, authorization.ErrDenied
+		}
+		if err := authorization.Check(call, "session/"+parts[0], "configure"); err != nil {
+			return true, err
+		}
+	}
 	if scope != "" && scope != "session" {
 		return true, fmt.Errorf("provider and secret configuration requires session scope")
 	}
@@ -170,7 +180,7 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 	defer state.mu.Unlock()
 	switch parts[0] {
 	case "tuning_by_provider":
-		return true, state.setProviderTuning(parts[1:], rhs)
+		return true, state.setProviderTuning(omnisdk.ClientFromContext(hc.GetExecutionContext()), parts[1:], rhs)
 	case "params_by_provider":
 		return true, state.setProviderParams(parts[1:], rhs)
 	case "secret_store":
@@ -195,7 +205,8 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 		if err != nil {
 			return true, err
 		}
-		client, err := omnisdk.NewClientSession(state.sessionArgs(), store)
+		client, err := omnisdk.NewClientSession(omnisdk.ClientFromContext(hc.GetExecutionContext()),
+			state.sessionArgs(), store)
 		if err != nil {
 			return true, err
 		}
@@ -223,7 +234,7 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 		if len(parts) < 2 {
 			return true, fmt.Errorf("providers requires an alias")
 		}
-		if err := state.initialize(); err != nil {
+		if err := state.initialize(omnisdk.ClientFromContext(hc.GetExecutionContext())); err != nil {
 			return true, err
 		}
 		alias := parts[1]
@@ -231,7 +242,7 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 			return true, fmt.Errorf("alias must not use the reserved provider prefix")
 		}
 		if len(parts) == 2 && rhs == nil {
-			if err := state.client.UnsetProvider(alias); err != nil {
+			if err := state.client.UnsetProvider(omnisdk.ClientFromContext(hc.GetExecutionContext()), alias); err != nil {
 				return true, err
 			}
 			delete(state.bindings, alias)
@@ -261,7 +272,7 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 		if err := decodeSessionObject(fields, &binding); err != nil {
 			return true, err
 		}
-		if err := state.client.SetProvider(alias, binding); err != nil {
+		if err := state.client.SetProvider(omnisdk.ClientFromContext(hc.GetExecutionContext()), alias, binding); err != nil {
 			return true, err
 		}
 		if state.bindings == nil {
@@ -284,7 +295,7 @@ func providerConfigName(path []string) (string, error) {
 }
 
 // setProviderTuning runs with the session lock held.
-func (state *providerSessionState) setProviderTuning(path []string, rhs interface{}) error {
+func (state *providerSessionState) setProviderTuning(call omnisdk.ClientContext, path []string, rhs interface{}) error {
 	provider, err := providerConfigName(path)
 	if err != nil {
 		return err
@@ -304,7 +315,7 @@ func (state *providerSessionState) setProviderTuning(path []string, rhs interfac
 	}
 	args := state.sessionArgs()
 	args.TuningByProvider = tuning
-	client, err := omnisdk.NewClientSession(args, state.store)
+	client, err := omnisdk.NewClientSession(call, args, state.store)
 	if err != nil {
 		return err
 	}
@@ -365,6 +376,8 @@ func (hc *standardHandlerContext) ProviderBindingParams(address string) map[stri
 func (source *standardHandlerContext) NewClientContext() HandlerContext {
 	// This concrete receiver's Clone always returns its own type.
 	target := source.Clone().(*standardHandlerContext) //nolint:errcheck
+	target.caller = nil
+	target.executionContext = nil
 	// Plans capture session configuration; client caches must not cross session boundaries.
 	target.lRUCache = lrucache.NewLRUCache(int64(source.runtimeContext.QueryCacheSize))
 	// Provider registration installs auth defaults, so both caches need the same client lifetime.

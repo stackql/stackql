@@ -1,0 +1,3 @@
+hardened: true
+# Bind the cluster's CSI secret provider, encrypted storage class,
+# client and audit namespaces, and collector at installation.

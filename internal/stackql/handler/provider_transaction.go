@@ -85,7 +85,7 @@ func (hc *standardHandlerContext) BeginProviderTransaction(ctx context.Context) 
 	}
 	var handle omnisdk.TransactionHandle
 	if cfg.ResumeID != "" {
-		handle, err = session.Resume(ctx, cfg.TransactionConfig, cfg.ResumeID)
+		handle, err = session.Resume(omnisdk.ClientFromContext(ctx), cfg.TransactionConfig, cfg.ResumeID)
 	} else {
 		handle, err = intrinsic.OpenProviderTransaction(hc, session, cfg.TransactionConfig)
 	}

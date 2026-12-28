@@ -68,7 +68,7 @@ func TestConfiguredExternalSourceBecomesLazyOmniRelation(t *testing.T) {
 		t.Fatal(err)
 	}
 	translated = withRelations(translated, relations)
-	rows, _, err := openDocQueryIn(ctx, translated, context.Background())
+	rows, _, err := openDocQueryIn(ctx, translated, testCall(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestConfiguredExternalSourceBecomesLazyOmniRelation(t *testing.T) {
 	if rows.Next() || rows.Err() != nil || source.data.Load() != 1 {
 		t.Fatalf("continuation=%v data=%d", rows.Err(), source.data.Load())
 	}
-	canceled, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(testCall(nil))
 	cancel()
 	if _, _, err = openDocQueryIn(ctx, translated, canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled read=%v", err)

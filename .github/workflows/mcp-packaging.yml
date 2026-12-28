@@ -83,7 +83,8 @@ jobs:
             tag="v${{ inputs.version }}"
             echo "is_publish=true" >> "$GITHUB_OUTPUT"
           else
-            tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+            # Match RELEASE_BASE in packaging/mcpb/Makefile, including on forks.
+            tag="$(gh release view -R stackql/stackql --json tagName -q .tagName)"
             echo "is_publish=false" >> "$GITHUB_OUTPUT"
           fi
           echo "resolved: $tag"

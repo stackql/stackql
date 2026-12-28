@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+
 	"github.com/stackql/stackql/internal/stackql/constants"
 	"github.com/stackql/stackql/internal/stackql/provider"
 	"github.com/stackql/stackql/internal/stackql/registry"
@@ -134,7 +136,7 @@ func TestPersistStaticExternalSQLDataSourceErrors(t *testing.T) {
 }
 
 func TestShowAuthNilAuthCtx(t *testing.T) {
-	meta, err := newProvider(t, stubDoc{name: "acme"}, &stubSystem{}).ShowAuth(nil)
+	meta, err := newProvider(t, stubDoc{name: "acme"}, &stubSystem{}).ShowAuth(providerCall(t), nil)
 	if meta != nil || err == nil || err.Error() != constants.NotAuthenticatedShowStr {
 		t.Fatalf("got %v, %v", meta, err)
 	}
@@ -161,7 +163,7 @@ func TestShowAuth(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			meta, err := prov.ShowAuth(tt.ac)
+			meta, err := prov.ShowAuth(providerCall(t), tt.ac)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -175,17 +177,28 @@ func TestShowAuth(t *testing.T) {
 func TestAuthUnknownType(t *testing.T) {
 	prov := newProvider(t, stubDoc{name: "acme"}, &stubSystem{})
 	ac := newAuthCtx("bogus", "ACME_KEY", "")
-	if err := prov.CheckCredentialFile(ac); err == nil {
+	if err := prov.CheckCredentialFile(providerCall(t), ac); err == nil {
 		t.Fatal("CheckCredentialFile: expected error for unknown auth type")
 	}
-	if meta, err := prov.ShowAuth(ac); err == nil || meta != nil {
+	if meta, err := prov.ShowAuth(providerCall(t), ac); err == nil || meta != nil {
 		t.Fatalf("ShowAuth: got %v, %v", meta, err)
 	}
 }
 
 func TestCheckCredentialFileNullAuth(t *testing.T) {
 	prov := newProvider(t, stubDoc{name: "acme"}, &stubSystem{})
-	if err := prov.CheckCredentialFile(newAuthCtx("null_auth", "ACME_KEY", "")); err != nil {
+	if err := prov.CheckCredentialFile(providerCall(t), newAuthCtx("null_auth", "ACME_KEY", "")); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func providerCall(t *testing.T) omnisdk.ClientContext {
+	t.Helper()
+	f := omnisdk.NewClientContextFactory(omnisdk.ClientOptions{TrustedLocal: true})
+	c, e := f.NewCall(t.Context(), omnisdk.CallBinding{Tenant: "test", Subject: "test", Issuer: "test", Method: "test"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
 }

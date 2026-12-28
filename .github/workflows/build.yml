@@ -704,7 +704,7 @@ jobs:
 
   linuxtest:
 
-    name: Linux Test (${{ matrix.registry }}${{ matrix.robot_collection > 1 && format(', collection {0}', matrix.robot_collection) || '' }})
+    name: Linux Test (${{ matrix.registry }}${{ matrix.robot_collection > 1 && format(', collection {0}', matrix.robot_collection) || '' }}) / ${{ matrix.suite }}
     needs:
       - robotfixtures
       - linuxbuild
@@ -718,11 +718,13 @@ jobs:
       matrix:
         registry: [test/registry-mocked]
         robot_collection: [1, 2]
+        suite: [standard, aggressive, deb]
         include:
           - registry: test/registry
+            suite: standard
     env:
-      # The additional matrix leg runs only the live registry probe.
-      ROBOT_COLLECTION_COUNT: ${{ strategy.job-total }}
+      # Shards per suite, excluding the independent live registry probe.
+      ROBOT_COLLECTION_COUNT: 2
       SIGNATURE_GENERATOR: build/signing-fixtures
     timeout-minutes: ${{ fromJSON(vars.DEFAULT_JOB_TIMEOUT_MIN || '120') }}
     steps:
@@ -841,11 +843,11 @@ jobs:
         } >> "${GITHUB_ENV}"
 
     - name: Test interactive OAuth against Keycloak
-      if: matrix.registry == 'test/registry-mocked'
+      if: matrix.registry == 'test/registry-mocked' && matrix.suite == 'standard'
       run: robot --outputdir test/robot/reports-keycloak test/robot/keycloak
 
     - name: Print Keycloak Robot output
-      if: always() && matrix.registry == 'test/registry-mocked'
+      if: always() && matrix.registry == 'test/registry-mocked' && matrix.suite == 'standard'
       run: cat ./test/robot/reports-keycloak/output.xml || echo "no Keycloak Robot output present"
 
     - id: install-aws-cli
@@ -1051,12 +1053,21 @@ jobs:
         openssl req -x509 -keyout test/server/mtls/credentials/pg_client_key.pem -out test/server/mtls/credentials/pg_client_cert.pem -config test/server/mtls/openssl.cnf -days 365
         openssl req -x509 -keyout test/server/mtls/credentials/pg_rubbish_key.pem -out test/server/mtls/credentials/pg_rubbish_cert.pem -config test/server/mtls/openssl.cnf -days 365 
 
+    - name: Verify local reader, policy and deployment profiles
+      if: matrix.suite == 'standard' && matrix.robot_collection == 1
+      run: |
+        python -m pip install PyYAML
+        python packaging/server/local_check.py build/stackql
+        python packaging/server/verify.py
+        python -m unittest discover -s packaging/sandbox
+
     - name: Determine Robot collection count
       id: collection_count
       if: matrix.registry == 'test/registry-mocked'
-      run: echo "count=$((ROBOT_COLLECTION_COUNT - 1))" >> "$GITHUB_OUTPUT"
+      run: echo "count=$ROBOT_COLLECTION_COUNT" >> "$GITHUB_OUTPUT"
 
     - name: Run robot mocked functional tests
+      if: matrix.suite == 'standard'
       run: |
         if [ "${{ matrix.registry }}" = "test/registry" ]; then
           robot \
@@ -1073,7 +1084,7 @@ jobs:
         fi
 
     - name: Upload linux-mocked coverage report
-      if: success() && matrix.registry == 'test/registry-mocked'
+      if: success() && matrix.registry == 'test/registry-mocked' && matrix.suite == 'standard'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-mocked-shard-${{ matrix.robot_collection }}-of-${{ steps.collection_count.outputs.count }}
@@ -1081,12 +1092,12 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked functional tests
-      if: always()
+      if: always() && matrix.suite == 'standard'
       run: |
         cat ./test/robot/reports/output.xml
 
     - name: Robot results traffic light
-      if: always()
+      if: always() && matrix.suite == 'standard'
       run: |
         if [ -f test/robot/reports/output.xml ]; then
           python -m stackql_test_tooling.robot_summary \
@@ -1104,13 +1115,13 @@ jobs:
 
     - name: Upload Robot Reports Artifact
       uses: actions/upload-artifact@v7.0.1
-      if: always() && github.repository == 'stackql/stackql-devel' && matrix.registry == 'test/registry-mocked'
+      if: always() && github.repository == 'stackql/stackql-devel' && matrix.registry == 'test/registry-mocked' && matrix.suite == 'standard'
       with:
         name: stackql_linux_robot_reports-${{ matrix.robot_collection }}
         path: test/robot/reports
 
     - name: Run robot mocked functional tests with aggressive concurrency
-      if: success() && matrix.registry != 'test/registry'
+      if: success() && matrix.registry != 'test/registry' && matrix.suite == 'aggressive'
       run: |
         echo "## Stray flask apps to be killed before robot tests ##"
         pgrep -f flask | xargs kill -9 || true
@@ -1121,7 +1132,7 @@ jobs:
           --robot-shard-count "${{ steps.collection_count.outputs.count }}"  --config='{ "variables": { "SHOULD_RUN_DOCKER_EXTERNAL_TESTS": "true", "CONCURRENCY_LIMIT": -1  } }'
 
     - name: Upload linux-aggressive coverage report
-      if: success() && matrix.registry == 'test/registry-mocked'
+      if: success() && matrix.registry == 'test/registry-mocked' && matrix.suite == 'aggressive'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-aggressive-shard-${{ matrix.robot_collection }}-of-${{ steps.collection_count.outputs.count }}
@@ -1129,12 +1140,12 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked functional tests with aggressive concurrency
-      if: always() && matrix.registry != 'test/registry'
+      if: always() && matrix.registry != 'test/registry' && matrix.suite == 'aggressive'
       run: |
         cat ./test/robot/reports/output.xml
     
     - name: Run robot integration tests
-      if: env.AZURE_CLIENT_SECRET != '' && startsWith(env.STATE_SOURCE_TAG, 'build-release') && matrix.robot_collection == 1
+      if: env.AZURE_CLIENT_SECRET != '' && startsWith(env.STATE_SOURCE_TAG, 'build-release') && matrix.robot_collection == 1 && matrix.suite == 'standard'
       env:
         AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -1147,7 +1158,7 @@ jobs:
         python cicd/python/build.py --robot-test-integration
 
     - name: install and test deb package
-      if: matrix.registry != 'test/registry'
+      if: matrix.registry != 'test/registry' && matrix.suite == 'deb'
       env:
         IS_SKIP_MCP_TEST: 'true'
       run: |
@@ -1168,7 +1179,7 @@ jobs:
         echo "stackql version: ${stackqlVersion}"
     
     - name: Upload linux-deb coverage report
-      if: success() && matrix.registry == 'test/registry-mocked'
+      if: success() && matrix.registry == 'test/registry-mocked' && matrix.suite == 'deb'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-deb-shard-${{ matrix.robot_collection }}-of-${{ steps.collection_count.outputs.count }}
@@ -1176,7 +1187,7 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked deb package functional tests
-      if: always() && matrix.registry != 'test/registry'
+      if: always() && matrix.registry != 'test/registry' && matrix.suite == 'deb'
       run: |
         cat ./test/robot/reports/output.xml
 
@@ -1368,13 +1379,14 @@ jobs:
         if-no-files-found: error
 
   linuxarmrobot:
-    name: Linux arm64 Robot${{ matrix.robot_collection > 1 && format(' (collection {0})', matrix.robot_collection) || '' }}
+    name: Linux arm64 Robot${{ matrix.robot_collection > 1 && format(' (collection {0})', matrix.robot_collection) || '' }} / ${{ matrix.suite }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: ${{ fromJSON(vars.DEFAULT_JOB_TIMEOUT_MIN || '120') }}
     strategy:
       fail-fast: false
       matrix:
         robot_collection: [1, 2]
+        suite: [standard, aggressive, deb]
     needs: [linuxarmbuild, robotfixtures]
     env:
       SIGNATURE_GENERATOR: build/signing-fixtures
@@ -1452,12 +1464,12 @@ jobs:
         openssl req -x509 -keyout test/server/mtls/credentials/pg_rubbish_key.pem -out test/server/mtls/credentials/pg_rubbish_cert.pem -config test/server/mtls/openssl.cnf -days 365 
 
     - name: Run robot mocked functional tests
-      if: success()
+      if: success() && matrix.suite == 'standard'
       run: |
         python cicd/python/build.py --robot-test --robot-shard-by-suite --robot-shard-index "${{ matrix.robot_collection }}" --robot-shard-count 2 --config='{ "variables": { "SHOULD_RUN_DOCKER_EXTERNAL_TESTS": "true" } }'
 
     - name: Upload linux-arm64-mocked coverage report
-      if: success()
+      if: success() && matrix.suite == 'standard'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-arm64-mocked-shard-${{ matrix.robot_collection }}-of-2
@@ -1465,12 +1477,12 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked functional tests
-      if: always()
+      if: always() && matrix.suite == 'standard'
       run: |
         cat ./test/robot/reports/output.xml
 
     - name: Run robot mocked functional tests with aggressive concurrency
-      if: success()
+      if: success() && matrix.suite == 'aggressive'
       run: |
         echo "## Stray flask apps to be killed before robot tests ##"
         pgrep -f flask | xargs kill -9 || true
@@ -1478,7 +1490,7 @@ jobs:
         python cicd/python/build.py --robot-test --robot-shard-by-suite --robot-shard-index "${{ matrix.robot_collection }}" --robot-shard-count 2 --config='{ "variables": { "SHOULD_RUN_DOCKER_EXTERNAL_TESTS": "true", "CONCURRENCY_LIMIT": -1  } }'
 
     - name: Upload linux-arm64-aggressive coverage report
-      if: success()
+      if: success() && matrix.suite == 'aggressive'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-arm64-aggressive-shard-${{ matrix.robot_collection }}-of-2
@@ -1486,12 +1498,12 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked functional tests with aggressive concurrency
-      if: always()
+      if: always() && matrix.suite == 'aggressive'
       run: |
         cat ./test/robot/reports/output.xml
     
     - name: Run robot integration tests
-      if: matrix.robot_collection == 1 && env.AZURE_CLIENT_SECRET != '' && startsWith(env.STATE_SOURCE_TAG, 'build-release')
+      if: matrix.robot_collection == 1 && env.AZURE_CLIENT_SECRET != '' && startsWith(env.STATE_SOURCE_TAG, 'build-release') && matrix.suite == 'standard'
       env:
         AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -1504,12 +1516,14 @@ jobs:
         python cicd/python/build.py --robot-test-integration
 
     - name: Download arm64-artifact-deb
+      if: matrix.suite == 'deb'
       uses: actions/download-artifact@v8.0.1
       with:
         name: arm64-artifact-deb
         path: deb_test
 
     - name: install and test deb package
+      if: matrix.suite == 'deb'
       env:
         IS_SKIP_MCP_TEST: 'true'
       run: |
@@ -1525,7 +1539,7 @@ jobs:
         echo "stackql version: ${stackqlVersion}"
       
     - name: Upload linux-arm64-deb coverage report
-      if: success()
+      if: success() && matrix.suite == 'deb'
       uses: actions/upload-artifact@v7.0.1
       with:
         name: robot-output-native-linux-arm64-deb-shard-${{ matrix.robot_collection }}-of-2
@@ -1533,7 +1547,7 @@ jobs:
         if-no-files-found: error
 
     - name: Output from mocked deb package functional tests
-      if: always()
+      if: always() && matrix.suite == 'deb'
       run: |
         cat ./test/robot/reports/output.xml
 
