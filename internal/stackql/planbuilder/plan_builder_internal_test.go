@@ -800,8 +800,7 @@ func TestRegistryPullReplacesAliasedProviderAndReportsCompatibility(t *testing.T
 	node, ok := input.GetRegistry()
 	require.True(t, ok)
 	steps := []string{
-		"latest google", "remove googleapis.com@v1.0.0", "clear googleapis.com",
-		"pull google@v2.0.0", "load google@v2.0.0",
+		"latest google", "pull google@v2.0.0", "load google@v2.0.0", "remove googleapis.com@v1.0.0",
 	}
 	for i, step := range steps {
 		t.Run(step, func(t *testing.T) {

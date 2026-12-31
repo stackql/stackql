@@ -263,16 +263,16 @@ func (r *standardRegistry) pullAndPersistProviderArchive(prov string, version st
 	if r.localDocRoot == "" {
 		return fmt.Errorf("cannot pull provider without local doc location")
 	}
+	pr := r.renameProvider(prov)
+	if !singlePathComponent(pr) || !singlePathComponent(version) {
+		return fmt.Errorf("invalid provider %q version %q", prov, version)
+	}
 	rdr, err := r.pullProviderArchive(prov, version)
 	if err != nil {
 		return err
 	}
-	pr := r.renameProvider(prov)
-	err = os.RemoveAll(path.Join(r.getLocalDocRoot(), pr, version))
-	if err != nil {
-		return err
-	}
-	return decompressToPath(rdr, path.Join(r.getLocalDocRoot(), pr))
+	defer rdr.Close()
+	return installProviderArchive(rdr, filepath.Join(r.getLocalDocRoot(), pr), version, defaultArchiveLimits())
 }
 
 func (r *standardRegistry) LoadProviderByName(prov, version string) (ProviderDocument, error) {
