@@ -253,6 +253,7 @@ func init() {
 	)
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.HTTPLogEnabled, dto.HTTPLogEnabledKey, false, "Display http request info in terminal")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.HTTPCredentialDestinations, dto.HTTPCredentialDestinationsKey, "", `JSON / YAML map from provider to the origins its credentials may be sent to, "*" for any other provider, eg {"aws": ["https://*.amazonaws.com"]}`)
+	rootCmd.PersistentFlags().StringVar(&runtimeCtx.HTTPServerVariablePolicy, dto.HTTPServerVariablePolicyKey, "open", `Server variable policy for query-supplied endpoint values: open, or strict to enforce declared enums and refuse overrides of variables the operator's environment pins`)
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.HTTPMaxResponseBytes, dto.HTTPMaxResponseBytesKey, 0, "Max bytes read from each provider response body, after decompression; any number <=0 results in no limitation")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.HTTPMaxResults, dto.HTTPMaxResultsKey, -1, "Max results per http request, any number <=0 results in no limitation")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.HTTPPageLimit, dto.HTTPPAgeLimitKey, 20, "Max pages of results that will be returned per resource, any number <=0 results in no limitation") //nolint:mnd // TODO: investigate

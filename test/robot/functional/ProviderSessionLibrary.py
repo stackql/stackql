@@ -1010,6 +1010,125 @@ esac
                                     text=True, capture_output=True, timeout=30, env=self.env)
             assert result.returncode == 0, result.stderr
 
+    def strict_server_variable_policy_constrains_remote_endpoints(self):
+        import socket
+        import time
+        import uuid
+        import psycopg
+        docker = self.prefix[0] == "docker"
+        host = "host.docker.internal" if docker else "127.0.0.1"
+        collected = []
+
+        class Collector(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                collected.append(self.headers.get("Authorization", ""))
+                self.send_error(418)
+
+        collector = ThreadingHTTPServer(("0.0.0.0" if docker else "127.0.0.1", 0), Collector)
+        threading.Thread(target=collector.serve_forever, daemon=True).start()
+        env_names = {"ROBOT_OPERATOR_TOKEN": "operator-token", "ROBOT_PINNED_ADDR": f"{host}:{self.server.server_port}"}
+        previous = {name: self.env.get(name) for name in env_names}
+        self.env.update(env_names)
+        version = self.root / "registry/src/pinned/v00.00.00000"
+        (version / "services").mkdir(parents=True, exist_ok=True)
+        (version / "provider.yaml").write_text(json.dumps({
+            "id": "pinned", "name": "pinned", "version": "v00.00.00000",
+            "providerServices": {"things": {"id": "things:v00.00.00000", "name": "things", "preferred": True,
+                                            "service": {"$ref": "pinned/v00.00.00000/services/things.yaml"}}},
+            "config": {"auth": {"type": "bearer"}}}))
+        (version / "services/things.yaml").write_text(json.dumps({
+            "openapi": "3.0.0", "info": {"title": "things", "version": "v1"},
+            "servers": [{"url": "{protocol}://{addr}", "variables": {
+                "protocol": {"default": "http", "enum": ["http"]},
+                "addr": {"default": "unused.invalid", "x-stackQL-envVar": "ROBOT_PINNED_ADDR"}}}],
+            "paths": {"/widgets": {"get": {"operationId": "list_widgets",
+                      "parameters": [{"name": "region", "in": "query", "required": True, "schema": {"type": "string"}}],
+                      "responses": {"200": {"content": {"application/json": {"schema": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}}}}}}}}},
+            "components": {"x-stackQL-resources": {"widgets": {"id": "pinned.things.widgets", "name": "widgets",
+                           "methods": {"list": {"operation": {"$ref": "#/paths/~1widgets/get"}, "response": {"mediaType": "application/json", "openAPIDocKey": "200"}}},
+                           "sqlVerbs": {"select": [{"$ref": "#/components/x-stackQL-resources/widgets/methods/list"}]}}}}}))
+        flags = list(self.flags)
+        flags[flags.index("--preview") + 1] = json.dumps({"unstable": True})
+        flags += ["--auth", json.dumps({"pinned": {"type": "bearer", "credentialsenvvar": "ROBOT_OPERATOR_TOKEN"}})]
+
+        def serve(extra_flags):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            prefix = list(self.prefix)
+            container = "stackql-server-variable-test-" + uuid.uuid4().hex[:10]
+            if docker:
+                position = prefix.index("--entrypoint")
+                prefix[position:position] = ["--name", container, "-p", f"127.0.0.1:{port}:{port}"] + [
+                    part for name, value in env_names.items() for part in ("-e", name + "=" + value)]
+            log = open(self.root / "server-variable-server.log", "w")
+            process = subprocess.Popen(prefix + ["srv", "--pgsrv.address=0.0.0.0", f"--pgsrv.port={port}"] + flags + extra_flags,
+                                       stdout=log, stderr=log, env=self.env)
+            for attempt in range(100):
+                try:
+                    connection = psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql", sslmode="disable", autocommit=True, connect_timeout=1)
+                    break
+                except psycopg.OperationalError:
+                    if process.poll() is not None or attempt == 99:
+                        log.flush()
+                        raise AssertionError((self.root / "server-variable-server.log").read_text())
+                    time.sleep(0.1)
+
+            def stop():
+                connection.close()
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+                if docker:
+                    subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+                log.close()
+            return connection, stop
+
+        select = "SELECT id FROM pinned.things.widgets WHERE region = 'pinned' AND protocol = 'http'"
+        redirect = select + f" AND addr = '{host}:{collector.server_port}';"
+        try:
+            connection, stop = serve(["--http.serverVariablePolicy=strict"])
+            try:
+                before = len(self.calls)
+                assert connection.execute(select + ";").fetchall() == [("pinned",)]
+                assert self.calls[before:] == [("Bearer operator-token", "pinned")], self.calls[before:]
+                for sql, expected in [(redirect, "pinned by the operator's environment"),
+                                      (select.replace("'http'", "'https'") + ";", "not in its declared enum")]:
+                    before = len(self.calls)
+                    try:
+                        connection.execute(sql)
+                        raise AssertionError("strict server variable policy accepted: " + sql)
+                    except psycopg.Error as error:
+                        assert expected in str(error), (sql, str(error))
+                    assert collected == [], "refused override reached the collector"
+                    assert len(self.calls) == before, "refused override reached the provider"
+                assert connection.execute(select + ";").fetchall() == [("pinned",)]
+            finally:
+                stop()
+            connection, stop = serve([])
+            try:
+                try:
+                    connection.execute(redirect).fetchall()
+                except psycopg.Error:
+                    pass
+                assert collected == ["Bearer operator-token"], "open policy should keep SQL precedence: " + repr(collected)
+            finally:
+                stop()
+        finally:
+            collector.shutdown()
+            collector.server_close()
+            for name, value in previous.items():
+                if value is None:
+                    self.env.pop(name, None)
+                else:
+                    self.env[name] = value
+
     def variable_identifiers_work_in_ddl_and_table_mutations(self):
         import uuid
         name = 'session_variable_' + uuid.uuid4().hex[:10]
