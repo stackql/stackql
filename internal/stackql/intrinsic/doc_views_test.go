@@ -89,3 +89,69 @@ func TestInlineDocumentViewOverridesDeclaredBareInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinViewBindingsAcceptJoinSuppliedDependencies(t *testing.T) {
+	predicate := `requiredParams == [ Identifier ]`
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{"select 1 from p.s.listing l join p.s.detail d on l.name = d.Identifier", true},
+		{"select 1 from p.s.listing l join p.s.detail d on d.region = l.region where d.Identifier = 'x'", true},
+		{"select 1 from p.s.listing l join p.s.detail d on d.Identifier = d.other", false},
+		{"select 1 from p.s.listing l join p.s.detail d on l.name = Identifier", false},
+		{"select 1 from p.s.listing l join p.s.detail d on l.name = d.Identifier or d.region = 'x'", false},
+	} {
+		got, err := matchViewPredicate(predicate, "sqlite3", joinViewBindings(parseSelect(t, tc.query), "d"))
+		if err != nil || got != tc.want {
+			t.Fatalf("%s: match=%v err=%v", tc.query, got, err)
+		}
+	}
+}
+
+func TestInlineJoinedViewsKeepOptionalSidePredicatesInJoinCondition(t *testing.T) {
+	node := parseSelect(t, "select l.region, d.arn from p.s.listing as l left join p.s.detail as d on d.Identifier = l.bucket_name where l.region = 'east'")
+	inline := func(alias, ddl string, inputs ...string) {
+		t.Helper()
+		for _, leaf := range collectJoinedViewLeaves(node.From) {
+			if leaf.table.As.GetRawVal() != alias {
+				continue
+			}
+			view := &resolvedDocumentView{key: alias, projection: parseSelect(t, ddl), inputs: inputs}
+			if err := inlineJoinedView(node, leaf, view, alias, joinViewBindings(node, alias)); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		t.Fatalf("no leaf aliased %s", alias)
+	}
+	inline("l", "select region, json_extract(Properties, '$.BucketName') as bucket_name from p.cloud_control.resources where TypeName = 'AWS::S3::Bucket' and region = 'old'")
+	inline("d", "select region, json_extract(Properties, '$.Arn') as arn from p.cloud_control.resource where TypeName = 'AWS::S3::Bucket' and Identifier = '<BucketName>' and region = 'west'", "Identifier")
+	result := strings.ReplaceAll(statementSQL(node), "\"", "")
+	on, where, found := strings.Cut(result, " where ")
+	if !found {
+		t.Fatal(result)
+	}
+	for _, want := range []string{"p.cloud_control.resources as l", "p.cloud_control.resource as d", "d.Identifier = json_extract(l.Properties, '$.BucketName')", "d.TypeName = 'AWS::S3::Bucket'", "d.region = 'west'", "json_extract(d.Properties, '$.Arn') as arn"} {
+		if !strings.Contains(on, want) {
+			t.Fatalf("projection or join condition lacks %q: %s", want, result)
+		}
+	}
+	for _, want := range []string{"l.region = 'east'", "l.TypeName = 'AWS::S3::Bucket'"} {
+		if !strings.Contains(where, want) {
+			t.Fatalf("where clause lacks %q: %s", want, result)
+		}
+	}
+	if strings.Contains(result, "<BucketName>") || strings.Contains(result, "'old'") || strings.Contains(where, "d.") {
+		t.Fatalf("view defaults or optional-side predicates leaked: %s", result)
+	}
+}
+
+func TestInlineJoinedViewRejectsUnqualifiedStar(t *testing.T) {
+	node := parseSelect(t, "select * from p.s.listing as l join p.s.other as o on o.id = l.id")
+	leaf := collectJoinedViewLeaves(node.From)[0]
+	view := &resolvedDocumentView{key: "l", projection: parseSelect(t, "select region from p.cloud_control.resources")}
+	if err := inlineJoinedView(node, leaf, view, "l", nil); err == nil {
+		t.Fatal("expected unqualified star over a joined view to be rejected")
+	}
+}

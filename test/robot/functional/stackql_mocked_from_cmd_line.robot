@@ -6643,6 +6643,74 @@ Doc Based View of List And Detail Dataflow Works As Exemplified By AWS S3 Bucket
     ...    stderr=${CURDIR}/tmp/Doc-Based-View-of-List-And-Detail-Dataflow-Works-As-Exemplified-By-AWS-S3-Bucket-stderr.tmp
     ...    stackql_dataflow_permissive=True
 
+Doc Based Views Inner Joined With Join Supplied Identifier Works As Exemplified By AWS S3 Bucket
+    [Documentation]    Issue #404: provider document views are expanded on both sides of a join; the detail identifier comes from the join predicate.
+    ${inputStr} =    Catenate
+    ...    select l.region, l.bucket_name, d.arn
+    ...    from aws.pseudo_s3.buckets_list_only as l
+    ...    inner join aws.pseudo_s3.s3_bucket_detail as d
+    ...    on d.data__Identifier = l.bucket_name and d.region = l.region
+    ...    where l.region = 'us-east-1'
+    ...    order by l.bucket_name asc;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |-----------|-----------------------------|------------------------------------------|
+    ...    |${SPACE}${SPACE}region${SPACE}${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}bucket_name${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}arn${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |-----------|-----------------------------|------------------------------------------|
+    ...    |${SPACE}us-east-1${SPACE}|${SPACE}stackql-contrived-bucket-01${SPACE}|${SPACE}arn:aws:s3:::stackql-contrived-bucket-01${SPACE}|
+    ...    |-----------|-----------------------------|------------------------------------------|
+    ...    |${SPACE}us-east-1${SPACE}|${SPACE}stackql-contrived-bucket-02${SPACE}|${SPACE}arn:aws:s3:::stackql-contrived-bucket-02${SPACE}|
+    ...    |-----------|-----------------------------|------------------------------------------|
+    ...    |${SPACE}us-east-1${SPACE}|${SPACE}stackql-contrived-bucket-03${SPACE}|${SPACE}arn:aws:s3:::stackql-contrived-bucket-03${SPACE}|
+    ...    |-----------|-----------------------------|------------------------------------------|
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${EMPTY}
+    ...    stdout=${CURDIR}/tmp/Doc-Based-Views-Inner-Joined-With-Join-Supplied-Identifier-Works-As-Exemplified-By-AWS-S3-Bucket.tmp
+    ...    stderr=${CURDIR}/tmp/Doc-Based-Views-Inner-Joined-With-Join-Supplied-Identifier-Works-As-Exemplified-By-AWS-S3-Bucket-stderr.tmp
+    ...    stackql_dataflow_permissive=True
+
+Doc Based Views Left Joined Keep Detail Predicates In Join Condition As Exemplified By AWS S3 Bucket
+    [Documentation]    Issue #404: the optional side of an outer join keeps its view predicates in the join condition.
+    ${inputStr} =    Catenate
+    ...    select l.bucket_name, d.domain_name
+    ...    from aws.pseudo_s3.buckets_list_only as l
+    ...    left join aws.pseudo_s3.s3_bucket_detail as d
+    ...    on d.data__Identifier = l.bucket_name and d.region = l.region
+    ...    where l.region = 'us-east-1'
+    ...    order by l.bucket_name asc;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |-----------------------------|----------------------------------------------|
+    ...    |${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}bucket_name${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}domain_name${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |-----------------------------|----------------------------------------------|
+    ...    |${SPACE}stackql-contrived-bucket-01${SPACE}|${SPACE}stackql-contrived-bucket-01.s3.amazonaws.com${SPACE}|
+    ...    |-----------------------------|----------------------------------------------|
+    ...    |${SPACE}stackql-contrived-bucket-02${SPACE}|${SPACE}stackql-contrived-bucket-02.s3.amazonaws.com${SPACE}|
+    ...    |-----------------------------|----------------------------------------------|
+    ...    |${SPACE}stackql-contrived-bucket-03${SPACE}|${SPACE}stackql-contrived-bucket-03.s3.amazonaws.com${SPACE}|
+    ...    |-----------------------------|----------------------------------------------|
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${EMPTY}
+    ...    stdout=${CURDIR}/tmp/Doc-Based-Views-Left-Joined-Keep-Detail-Predicates-In-Join-Condition-As-Exemplified-By-AWS-S3-Bucket.tmp
+    ...    stderr=${CURDIR}/tmp/Doc-Based-Views-Left-Joined-Keep-Detail-Predicates-In-Join-Condition-As-Exemplified-By-AWS-S3-Bucket-stderr.tmp
+    ...    stackql_dataflow_permissive=True
+
 View of Table Valued Function List And Detail Dataflow Works As Exemplified By AWS S3 Bucket
     ${sqliteInputStr} =    Catenate
     ...    create or replace view exotic_view_01 as
