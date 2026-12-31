@@ -651,34 +651,7 @@ func expression(d sqlDialect, expr sqlparser.Expr) (query.Expr, error) {
 		}
 		return binaryExpression(d, node.Operator, node.Left, node.Right)
 	case *sqlparser.ComparisonExpr:
-		if node.Operator == sqlparser.LikeStr || node.Operator == sqlparser.NotLikeStr {
-			// LIKE is a predicate in a WHERE clause and a boolean value in a
-			// select list or a CASE arm. Both use the dialect's like so the
-			// pattern is built the same way in either position.
-			left, err := expression(d, node.Left)
-			if err != nil {
-				return nil, err
-			}
-			right, err := expression(d, node.Right)
-			if err != nil {
-				return nil, err
-			}
-			var escape query.Expr
-			if node.Escape != nil {
-				if escape, err = expression(d, node.Escape); err != nil {
-					return nil, err
-				}
-			}
-			like := d.like(left, right, escape)
-			if node.Operator == sqlparser.NotLikeStr {
-				return query.NewCall("not", like), nil
-			}
-			return like, nil
-		}
-		if _, known := compareOps[node.Operator]; !known {
-			return nil, fmt.Errorf("unsupported scalar comparison %s", node.Operator)
-		}
-		return binaryExpression(d, node.Operator, node.Left, node.Right)
+		return comparisonExpression(d, node)
 	case *sqlparser.SQLVal:
 		return literal(node)
 	case sqlparser.BoolVal:
@@ -709,6 +682,41 @@ func expression(d sqlDialect, expr sqlparser.Expr) (query.Expr, error) {
 		return nil, fmt.Errorf("'%s' cannot be applied to %s relations",
 			sqlparser.String(expr), UnstablePrefix+"*")
 	}
+}
+
+func comparisonExpression(d sqlDialect, node *sqlparser.ComparisonExpr) (query.Expr, error) {
+	if node.Operator == sqlparser.LikeStr || node.Operator == sqlparser.NotLikeStr {
+		return likeExpression(d, node)
+	}
+	if _, known := compareOps[node.Operator]; !known {
+		return nil, fmt.Errorf("unsupported scalar comparison %s", node.Operator)
+	}
+	return binaryExpression(d, node.Operator, node.Left, node.Right)
+}
+
+// likeExpression translates LIKE in value position (select list or CASE arm).
+// It uses the dialect's like, as predicate() does, so the pattern is built the
+// same way in either position.
+func likeExpression(d sqlDialect, node *sqlparser.ComparisonExpr) (query.Expr, error) {
+	left, err := expression(d, node.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := expression(d, node.Right)
+	if err != nil {
+		return nil, err
+	}
+	var escape query.Expr
+	if node.Escape != nil {
+		if escape, err = expression(d, node.Escape); err != nil {
+			return nil, err
+		}
+	}
+	like := d.like(left, right, escape)
+	if node.Operator == sqlparser.NotLikeStr {
+		return query.NewCall("not", like), nil
+	}
+	return like, nil
 }
 
 func conditionExpression(d sqlDialect, node sqlparser.Expr) (query.Expr, error) {
