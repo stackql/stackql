@@ -417,6 +417,70 @@ class ProviderSessionLibrary:
             assert result.returncode != 0 and "not supported" in result.stderr, result.stderr
             assert len(self.calls) == before, "unsupported scope reached provider"
 
+    def hostile_provider_archives_are_contained(self):
+        import io
+        import tarfile
+        base = Path(tempfile.mkdtemp(prefix="stackql-archive-"))
+        doc_root = base / "registry"
+        provider_dir = doc_root / "src/evil"
+        (provider_dir / "v1.0.0").mkdir(parents=True)
+        (provider_dir / "v1.0.0/provider.yaml").write_text("working")
+
+        def archive(*members):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                for name, body, link in members:
+                    info = tarfile.TarInfo(name)
+                    if link:
+                        info.type, info.linkname = tarfile.SYMTYPE, link
+                        tar.addfile(info)
+                    else:
+                        info.size = len(body)
+                        tar.addfile(info, io.BytesIO(body))
+            return buf.getvalue()
+
+        served = {}
+
+        def current():
+            target = provider_dir / "v1.0.0/provider.yaml"
+            return target.read_text() if target.exists() else None
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                body = served.get(self.path)
+                self.send_response(200 if body else 404)
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        registry = json.dumps({"url": f"http://127.0.0.1:{server.server_port}", "localDocRoot": str(doc_root), "verifyConfig": {"nopVerify": True}})
+        flags = ["--approot", str(base / "app"), "--registry", registry]
+        hostile = {
+            "traversal": archive(("v1.0.0/provider.yaml", b"hostile", None), ("v1.0.0/../../../escape", b"x", None)),
+            "symlink": archive(("v1.0.0/provider.yaml", b"hostile", None), ("v1.0.0/link", b"", str(base))),
+            "other version": archive(("v1.0.0/provider.yaml", b"hostile", None), ("v9.9.9/provider.yaml", b"x", None)),
+        }
+        try:
+            for label, payload in hostile.items():
+                served["/dist/evil/v1.0.0.tgz"] = payload
+                result = subprocess.run(self.prefix + ["exec", "registry pull evil v1.0.0;"] + flags, text=True, capture_output=True, timeout=30, env=self.env)
+                assert "provider archive" in result.stderr, (label, result.stdout, result.stderr)
+                assert current() == "working", (label, "working version disturbed", result.stderr)
+                assert sorted(p.name for p in provider_dir.iterdir()) == ["v1.0.0"], (label, "staging residue", list(provider_dir.iterdir()))
+                assert sorted(p.name for p in base.iterdir() if p.name != "app") == ["registry"], (label, "archive escaped", list(base.iterdir()))
+            served["/dist/evil/v1.0.0.tgz"] = archive(("v1.0.0/provider.yaml", b"replacement", None))
+            result = subprocess.run(self.prefix + ["exec", "registry pull evil v1.0.0;"] + flags, text=True, capture_output=True, timeout=30, env=self.env)
+            assert current() == "replacement", (result.stdout, result.stderr)
+            assert sorted(p.name for p in provider_dir.iterdir()) == ["v1.0.0"], list(provider_dir.iterdir())
+        finally:
+            server.shutdown()
+            shutil.rmtree(base, ignore_errors=True)
+
     def dollar_targets_configure_runtime_and_plain_targets_store_variables(self):
         binding = json.dumps({"provider": "widgets", "tenancy": "plain", "auth": {"type": "bearer", "credentials": "plain-token"}, "params": {"region": "plain"}})
         sql = 'SET "providers.plain" = ' + "'" + binding + "';"

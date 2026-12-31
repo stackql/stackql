@@ -666,21 +666,8 @@ func (pgb *standardPlanGraphBuilder) handleRegistryPull(
 	if providerID == "google" {
 		providerID = "googleapis.com"
 	}
-	if providerDesc, exists := localProviders[providerID]; exists {
-		// Remove all existing versions
-		for _, version := range providerDesc.Versions {
-			if err = reg.RemoveProviderVersion(providerID, version); err != nil {
-				return internaldto.NewErroneousExecutorOutput(err)
-			}
-		}
-	}
-	// Clear provider cache before pulling new version
-	if err = reg.ClearProviderCache(providerID); err != nil {
-		return internaldto.NewErroneousExecutorOutput(err)
-	}
-	handlerCtx := pbi.GetHandlerCtx()
-	_ = handlerCtx.DeleteProvider(providerID)
-	// Pull and persist the requested version
+	// The requested version is staged and swapped in atomically, so existing versions are only
+	// removed once the archive has been accepted and the new provider loads.
 	if err = reg.PullAndPersistProviderArchive(node.ProviderId, providerVersion); err != nil {
 		return internaldto.NewErroneousExecutorOutput(err)
 	}
@@ -688,6 +675,18 @@ func (pgb *standardPlanGraphBuilder) handleRegistryPull(
 	if newProviderErr != nil {
 		return internaldto.NewErroneousExecutorOutput(fmt.Errorf("Error parsing new provider: %w", newProviderErr))
 	}
+	if providerDesc, exists := localProviders[providerID]; exists {
+		for _, version := range providerDesc.Versions {
+			if version == providerVersion {
+				continue
+			}
+			if err = reg.RemoveProviderVersion(providerID, version); err != nil {
+				return internaldto.NewErroneousExecutorOutput(err)
+			}
+		}
+	}
+	handlerCtx := pbi.GetHandlerCtx()
+	_ = handlerCtx.DeleteProvider(providerID)
 	minSupprotedStackqlVersion := newProvider.GetMinStackQLVersion()
 	currentStackqlVersion := handlerCtx.GetStacqklSemver()
 	messages := []string{

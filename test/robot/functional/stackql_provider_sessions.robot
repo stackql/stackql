@@ -33,6 +33,9 @@ Explicit Session Scope Supports Set And Unset
 Global Configuration Scope Fails Before Provider Execution
     Unsupported Configuration Scope
 
+Hostile Provider Archives Are Contained
+    Hostile Provider Archives Are Contained
+
 Dollar Targets Configure Runtime And Plain Targets Store Variables
     Dollar Targets Configure Runtime And Plain Targets Store Variables
 
