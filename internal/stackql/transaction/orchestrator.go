@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
@@ -35,7 +36,14 @@ type queuedSQL struct {
 
 func NewOrchestrator(_ handler.HandlerContext) (Orchestrator, error) { return &omniOrchestrator{}, nil }
 
+// testFaultPanicEnv is test-only fault injection: when set, a request whose
+// SQL contains its value panics, so black-box tests can prove containment.
+const testFaultPanicEnv = "STACKQL_TEST_FAULT_PANIC"
+
 func (o *omniOrchestrator) ProcessQueryOrQueries(hc handler.HandlerContext) ([]internaldto.ExecutorOutput, bool) {
+	if marker := os.Getenv(testFaultPanicEnv); marker != "" && strings.Contains(hc.GetRawQuery(), marker) {
+		panic("injected fault: " + testFaultPanicEnv)
+	}
 	host, ok := hc.(providerTransactionHost)
 	if !ok {
 		return providerTransactionError(fmt.Errorf("transaction host is unavailable")), true

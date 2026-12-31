@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/stackql/stackql/pkg/mcp_server/audit"
@@ -221,7 +223,7 @@ func addToolWithGate[In, Out any](
 			}
 		}
 
-		result, out, err := h(ctx, req, args)
+		result, out, err := callToolHandler(ctx, req, args, t.Name, h)
 		if slot := taskSlotFrom(ctx); slot.prepared() {
 			// The handler handed its work to a task (it prepares a slot only
 			// on success): audit the decision now and the execution when the
@@ -245,6 +247,47 @@ func addToolWithGate[In, Out any](
 	}
 	mcp.AddTool(s, t, wrapped)
 	return nil
+}
+
+// callToolHandler contains a handler panic to its own call: the client gets
+// a generic tool error, the audit records it and the detail goes to stderr.
+func callToolHandler[In, Out any](
+	ctx context.Context, req *mcp.CallToolRequest, args In, name string, h mcp.ToolHandlerFor[In, Out],
+) (*mcp.CallToolResult, Out, error) {
+	var result *mcp.CallToolResult
+	var out Out
+	var err error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Fprintf(stderrSink(), "recovered panic in tool %q: %v\n%s", name, r, debug.Stack())
+				var zero Out
+				result, out, err = nil, zero, fmt.Errorf("tool %q failed with an internal error", name)
+			}
+		}()
+		result, out, err = h(ctx, req, args)
+	}()
+	return result, out, err
+}
+
+// recoverRequests is the outermost receiving middleware: a panic in any
+// request handler (tools, prompts, resources, tasks) fails only that request.
+func recoverRequests(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		var res mcp.Result
+		var err error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					fmt.Fprintf(stderrSink(), "recovered panic handling %s: %v\n%s", method, r, debug.Stack())
+					res, err = nil, &jsonrpc.Error{
+						Code: jsonrpc.CodeInternalError, Message: "internal error while handling the request"}
+				}
+			}()
+			res, err = next(ctx, method, req)
+		}()
+		return res, err
+	}
 }
 
 // approvalInputKey is the input request id the client echoes back with the

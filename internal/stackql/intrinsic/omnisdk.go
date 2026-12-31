@@ -15,6 +15,7 @@ import (
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql/psql-wire/pkg/sqldata"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
+	"github.com/stackql/stackql/internal/stackql/iqlerror"
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
@@ -209,6 +210,7 @@ type rowStream struct {
 	produced              chan omnisdk.Row
 	producerOnce          sync.Once
 	producerStop          chan struct{}
+	producerErr           error
 	stopOnce              sync.Once
 	closeOnce             sync.Once
 	columns               []column
@@ -226,7 +228,7 @@ type columnFactory interface {
 
 func (rs *rowStream) Read() (sqldata.ISQLResult, error) {
 	if rs.done {
-		if err := rs.rows.Err(); err != nil {
+		if err := rs.streamErr(); err != nil {
 			return rs.errorResult(), err
 		}
 		return rs.result(nil), io.EOF
@@ -243,7 +245,7 @@ func (rs *rowStream) Read() (sqldata.ISQLResult, error) {
 	row, ok := <-rs.produced
 	if !ok {
 		rs.done = true
-		if err := rs.rows.Err(); err != nil {
+		if err := rs.streamErr(); err != nil {
 			return rs.errorResult(), err
 		}
 		return rs.result(nil), io.EOF
@@ -255,7 +257,7 @@ func (rs *rowStream) Read() (sqldata.ISQLResult, error) {
 		case next, more := <-rs.produced:
 			if !more {
 				rs.done = true
-				if err := rs.rows.Err(); err != nil {
+				if err := rs.streamErr(); err != nil {
 					//nolint:nilerr // Deliver the buffered rows before reporting this error on the next read.
 					return rs.result(batch), nil
 				}
@@ -291,6 +293,7 @@ func (rs *rowStream) startProducer() {
 		stop := rs.producerStopChannel()
 		go func() {
 			defer close(rs.produced)
+			defer iqlerror.RecoverAsError(&rs.producerErr, "row producer")
 			defer rs.rows.Close()
 			for rs.rows.Next() {
 				select {
@@ -301,6 +304,14 @@ func (rs *rowStream) startProducer() {
 			}
 		}()
 	})
+}
+
+// streamErr is read only after the producer has closed rs.produced.
+func (rs *rowStream) streamErr() error {
+	if rs.producerErr != nil {
+		return rs.producerErr
+	}
+	return rs.rows.Err()
 }
 
 func (rs *rowStream) resolveColumns(batch []omnisdk.Row) {

@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
+	"github.com/stackql/stackql/internal/stackql/iqlerror"
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
@@ -65,7 +66,7 @@ func (budget *unionBranchBudget) run(ctx context.Context, count int, run func(co
 				if acquireErr := budget.slots.Acquire(workCtx, 1); acquireErr != nil {
 					return acquireErr
 				}
-				runErr := run(branchCtx, i)
+				runErr := runBranch(branchCtx, i, run)
 				budget.slots.Release(1)
 				if runErr != nil {
 					return runErr
@@ -74,6 +75,17 @@ func (budget *unionBranchBudget) run(ctx context.Context, count int, run func(co
 		})
 	}
 	return group.Wait()
+}
+
+// runBranch contains a branch panic to its own error so the worker releases
+// its slot and the union fails instead of the process.
+func runBranch(ctx context.Context, i int, run func(context.Context, int) error) error {
+	var err error
+	func() {
+		defer iqlerror.RecoverAsError(&err, "union branch")
+		err = run(ctx, i)
+	}()
+	return err
 }
 
 type streamingUnionRows struct {
@@ -91,6 +103,7 @@ func openStreamingUnion(ctx context.Context, names [][]string, opens []derivedOp
 		defer close(result.ready)
 		defer close(result.done)
 		defer cancel()
+		defer iqlerror.RecoverAsError(&result.err, "streaming union")
 		result.err = runUnionBranches(ctx, len(opens), func(branchCtx context.Context, i int) (err error) {
 			rows, err := opens[i](branchCtx, nil)
 			if err != nil {

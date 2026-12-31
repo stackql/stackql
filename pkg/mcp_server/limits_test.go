@@ -316,3 +316,53 @@ func TestApprovalWaitIsOutsideRequestLimits(t *testing.T) {
 		t.Fatalf("approved delete should reach the backend, got %q", be.lastExecQuery)
 	}
 }
+
+// A panicking tool handler or any other request handler fails only its own
+// request: the client gets a generic error and the session keeps serving.
+func TestRequestPanicsAreContainedToTheRequest(t *testing.T) {
+	descriptions, err := loadEmbeddedToolDescriptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "v0"}, nil)
+	server.AddReceivingMiddleware(recoverRequests)
+	audited := &recordingSink{}
+	var calls atomic.Int32
+	if err = addToolWithGate(server, fullAccessConfig(), audited, nil, descriptions, selectGate("server_info"),
+		&mcp.Tool{Name: "server_info"},
+		func(context.Context, *mcp.CallToolRequest, any) (*mcp.CallToolResult, dto.ServerInfoDTO, error) {
+			if calls.Add(1) == 1 {
+				panic("tool handler failure")
+			}
+			return nil, dto.ServerInfoDTO{}, nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	server.AddPrompt(&mcp.Prompt{Name: "broken"}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		panic("prompt handler failure")
+	})
+	t1, t2 := mcp.NewInMemoryTransports()
+	if _, err = server.Connect(t.Context(), t1, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "v0"}, nil).Connect(t.Context(), t2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "server_info"})
+	if err != nil || !res.IsError {
+		t.Fatalf("panicking tool: result %+v, err %v, want a tool error", res, err)
+	}
+	if got := audited.errorFor("server_info"); !strings.Contains(got, "internal error") {
+		t.Errorf("audit error = %q, want the contained panic recorded", got)
+	}
+	if _, err = cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "broken"}); err == nil ||
+		!strings.Contains(err.Error(), "internal error") || strings.Contains(err.Error(), "prompt handler failure") {
+		t.Errorf("panicking prompt error = %v, want a generic internal error", err)
+	}
+	if res, err = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "server_info"}); err != nil || res.IsError {
+		t.Fatalf("call after contained panics: result %+v, err %v", res, err)
+	}
+}

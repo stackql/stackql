@@ -353,6 +353,7 @@ func newMCPServer(config *Config, backend Backend, logger *logrus.Logger) (MCPSe
 		&mcp.Implementation{Name: "stackql", Version: "v0.1.1"},
 		serverOpts,
 	)
+	server.AddReceivingMiddleware(recoverRequests)
 
 	// The limits wrap backend work rather than the whole tools/call; see limitedBackend.
 	backend = newLimitedBackend(
