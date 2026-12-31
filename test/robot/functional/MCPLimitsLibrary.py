@@ -217,7 +217,7 @@ class MCPLimitsLibrary:
                     time.sleep(0.1)
 
     @contextlib.contextmanager
-    def _server(self, transport, concurrent, timeout):
+    def _server(self, transport, concurrent, timeout, extra_env=None):
         run = self.root / uuid.uuid4().hex
         run.mkdir()
         token = uuid.uuid4().hex
@@ -228,7 +228,7 @@ class MCPLimitsLibrary:
                 reservation.bind(("127.0.0.1", 0))
                 address = "127.0.0.1:" + str(reservation.getsockname()[1])
             server.update(address=address, auth_token_env_var="STACKQL_MCP_LIMITS_TOKEN")
-        env = dict(os.environ, GOMAXPROCS="2", STACKQL_MCP_LIMITS_TOKEN=token)
+        env = dict(os.environ, GOMAXPROCS="2", STACKQL_MCP_LIMITS_TOKEN=token, **(extra_env or {}))
         command = [self.binary, "mcp", "--mcp.server.type=" + transport,
                    "--mcp.config", json.dumps({"server": server, "enabled_tools": [
                        "server_info", "run_select_query", "list_services", "list_resources", "list_methods"]}),
@@ -388,3 +388,89 @@ class MCPLimitsLibrary:
                     "name": tool_name,
                     "arguments": dict(base_args, row_limit=1)}))
                 assert len(capped) == 1, f"{tool_name} expected 1 row with row_limit=1, got {len(capped)}: {capped}"
+
+    def request_panic_is_contained(self, transport):
+        self.release.set()
+        marker = "fault-" + uuid.uuid4().hex
+        followup = uuid.uuid4().hex
+        with self._server(transport, 1, "10s", {"STACKQL_TEST_FAULT_PANIC": marker}) as client:
+            for _ in range(2):
+                response = self._query(client, marker)
+                assert response.get("result", {}).get("isError") or "error" in response, response
+                text = json.dumps(response)
+                assert "internal error" in text, response
+                assert "goroutine" not in text and ".go:" not in text, "panic detail leaked to client: " + text
+            self._success(self._query(client, followup), followup)
+            assert "result" in client.call("ping"), "session died after a contained panic"
+
+    @contextlib.contextmanager
+    def _pgwire(self, extra_flags=(), extra_env=None):
+        import psycopg
+        run = self.root / uuid.uuid4().hex
+        run.mkdir()
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        command = [self.binary, "srv", "--pgsrv.address=127.0.0.1", "--pgsrv.port=" + str(port),
+                   "--approot", str(run / "app"), "--registry", self.registry,
+                   "--auth", json.dumps({"mcp_limits": {"type": "null_auth"}}),
+                   "--sqlBackend", json.dumps({"dsn": str(run / "staging.db")})] + list(extra_flags)
+        log = open(run / "server.log", "w")
+        process = subprocess.Popen(command, cwd=run, env=dict(os.environ, **(extra_env or {})),
+                                   stdout=log, stderr=log)
+
+        def connect():
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    return psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql",
+                                           sslmode="disable", autocommit=True, connect_timeout=2)
+                except psycopg.OperationalError:
+                    if process.poll() is not None or time.monotonic() > deadline:
+                        log.flush()
+                        raise AssertionError((run / "server.log").read_text())
+                    time.sleep(0.1)
+        try:
+            yield connect, process, port
+            assert process.poll() is None, "server exited: " + (run / "server.log").read_text()
+        finally:
+            self.release.set()
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=10)
+            log.close()
+
+    def _pg_select(self, connection, region):
+        rows = connection.execute("SELECT id FROM mcp_limits.testing.items WHERE region = '" + region + "';").fetchall()
+        assert rows == [(region,)], rows
+
+    def pgwire_request_panic_discards_only_that_session(self):
+        import psycopg
+        self.release.set()
+        marker = "fault-" + uuid.uuid4().hex
+        with self._pgwire(extra_env={"STACKQL_TEST_FAULT_PANIC": marker}) as (connect, process, _):
+            bystander = connect()
+            try:
+                for extended in (False, True):
+                    victim = connect()
+                    try:
+                        if extended:
+                            victim.execute("SELECT id FROM mcp_limits.testing.items WHERE region = %s;", (marker,))
+                        else:
+                            victim.execute("SELECT id FROM mcp_limits.testing.items WHERE region = '" + marker + "';")
+                        raise AssertionError("injected panic did not fail the request")
+                    except psycopg.Error as error:
+                        assert error.sqlstate == "XX000", (error.sqlstate, str(error))
+                        assert "goroutine" not in str(error) and ".go:" not in str(error), str(error)
+                    assert victim.closed or victim.broken, "the offending session was reused after a panic"
+                    victim.close()
+                    assert process.poll() is None, "server exited after a contained panic"
+                    self._pg_select(bystander, uuid.uuid4().hex)
+                fresh = connect()
+                self._pg_select(fresh, uuid.uuid4().hex)
+                fresh.close()
+            finally:
+                bystander.close()

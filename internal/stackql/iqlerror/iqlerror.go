@@ -1,9 +1,13 @@
 package iqlerror
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
+
+	"github.com/stackql/stackql/internal/stackql/logging"
 )
 
 func GetStatementNotSupportedError(stmtName string) error {
@@ -26,6 +30,19 @@ func PrintErrorAndExitOneIfError(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, fmt.Sprintln(err.Error()))
 		os.Exit(1)
+	}
+}
+
+// ErrInternal is the client-facing error for a recovered panic; the panic
+// value and stack stay in the server log.
+var ErrInternal = errors.New("internal error while executing the request")
+
+// RecoverAsError must be deferred directly. It turns a panic in the calling
+// goroutine into ErrInternal stored in target and logs the detail server side.
+func RecoverAsError(target *error, boundary string) {
+	if r := recover(); r != nil {
+		logging.GetLogger().Errorf("recovered panic in %s: %v\n%s", boundary, r, debug.Stack())
+		*target = ErrInternal
 	}
 }
 

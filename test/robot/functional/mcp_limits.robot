@@ -45,3 +45,15 @@ MCP Stdio Row Limit Truncates Query And Hierarchy Results
 MCP HTTP Row Limit Truncates Query And Hierarchy Results
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     Row Limit Truncates Query And Hierarchy Results    http
+
+MCP Stdio Request Panic Is Contained To The Request
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Request Panic Is Contained    stdio
+
+MCP HTTP Request Panic Is Contained To The Request
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Request Panic Is Contained    http
+
+PostgreSQL Wire Request Panic Discards Only That Session
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pgwire Request Panic Discards Only That Session

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackql/stackql/internal/stackql/acid/binlog"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
+	"github.com/stackql/stackql/internal/stackql/iqlerror"
 	"github.com/stackql/stackql/internal/stackql/primitive"
 
 	"gonum.org/v1/gonum/graph"
@@ -222,7 +223,7 @@ func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) inter
 			idxMap[nodeID] = nodeIdx
 			pg.errGroup.Go(
 				func() error {
-					funOutput := node.GetOperation().Execute(ctx)
+					funOutput := executeNode(ctx, node)
 					thisChan := outChan[nodeIdx]
 					thisChan <- funOutput
 					close(thisChan)
@@ -245,6 +246,21 @@ func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) inter
 		return internaldto.NewExecutorOutput(nil, nil, nil, nil, err).WithUndoLog(undoLog)
 	}
 	output = <-outChan[primitiveNodeCount-1]
+	return output
+}
+
+// executeNode runs one node on its worker goroutine; a panic becomes the
+// node's error output so dependants and the graph still complete.
+func executeNode(ctx primitive.IPrimitiveCtx, node PrimitiveNode) internaldto.ExecutorOutput {
+	var output internaldto.ExecutorOutput
+	var panicErr error
+	func() {
+		defer iqlerror.RecoverAsError(&panicErr, "primitive graph node")
+		output = node.GetOperation().Execute(ctx)
+	}()
+	if panicErr != nil {
+		return internaldto.NewExecutorOutput(nil, nil, nil, nil, panicErr)
+	}
 	return output
 }
 

@@ -27,7 +27,7 @@ require (
 	github.com/spf13/viper v1.10.1
 	github.com/stackql-labs/omnisdk v0.2.0-alpha02
 	github.com/stackql/go-suffix-map v0.0.1-alpha02
-	github.com/stackql/psql-wire v0.2.0-alpha01
+	github.com/stackql/psql-wire v0.2.0-alpha02
 	github.com/stackql/stackql-parser v0.0.17-alpha07
 	github.com/stackql/stackql-provider-registry v0.0.2-alpha01
 	github.com/stackql/stackql-provider-registry/signing v0.1.0-alpha01

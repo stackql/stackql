@@ -167,6 +167,17 @@ func (dr *basicStackQLDriver) GetDebugStr() string {
 	return ""
 }
 
+// Close releases per-session state when the wire server ends the session,
+// including a session discarded after a recovered panic.
+func (dr *basicStackQLDriver) Close() error {
+	dr.stmtCache = nil
+	dr.portalCache = nil
+	if dr.debugBuf != nil {
+		dr.debugBuf.Reset()
+	}
+	return nil
+}
+
 func (dr *basicStackQLDriver) CloneSQLBackend() sqlbackend.ISQLBackend {
 	return &basicStackQLDriver{
 		handlerCtx: dr.handlerCtx.NewClientContext(),

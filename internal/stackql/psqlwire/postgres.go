@@ -14,6 +14,7 @@ import (
 	"github.com/stackql/psql-wire/pkg/pglogin"
 	"github.com/stackql/psql-wire/pkg/sqlbackend"
 	"github.com/stackql/stackql/internal/stackql/accessmanagement"
+	"github.com/stackql/stackql/internal/stackql/iqlerror"
 )
 
 type boundBackend interface {
@@ -73,6 +74,8 @@ func (s *SimpleWireServer) serveProtected(address string) error {
 		case handshakeSlots <- struct{}{}:
 			go func() {
 				defer conn.Close()
+				var panicErr error // logged by RecoverAsError; the connection just closes
+				defer iqlerror.RecoverAsError(&panicErr, "PostgreSQL connection")
 				run := s.authenticate(conn)
 				<-handshakeSlots
 				if run != nil {
