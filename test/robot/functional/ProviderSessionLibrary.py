@@ -852,6 +852,98 @@ esac
                 else:
                     self.env[name] = value
 
+    def remote_native_query_requires_operator_opt_in(self):
+        import socket
+        import time
+        import uuid
+        import psycopg
+        table = "native_probe_" + uuid.uuid4().hex[:10]
+        vacuum = self.root / (table + ".db")
+        disabled = "NATIVEQUERY is disabled for remote clients"
+
+        def native(sql):
+            return "NATIVEQUERY '" + sql.replace("'", "''") + "';"
+
+        def serve(extra_flags):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            prefix = list(self.prefix)
+            container = "stackql-native-query-test-" + uuid.uuid4().hex[:10]
+            if prefix[0] == "docker":
+                position = prefix.index("--entrypoint")
+                prefix[position:position] = ["--name", container, "-p", f"127.0.0.1:{port}:{port}"]
+            log = open(self.root / "native-query-server.log", "w")
+            process = subprocess.Popen(prefix + ["srv", "--pgsrv.address=0.0.0.0", f"--pgsrv.port={port}"] + self.flags + extra_flags,
+                                       stdout=log, stderr=log, env=self.env)
+
+            def connect():
+                for attempt in range(100):
+                    try:
+                        return psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql", sslmode="disable", autocommit=True, connect_timeout=1)
+                    except psycopg.OperationalError:
+                        if process.poll() is not None or attempt == 99:
+                            log.flush()
+                            raise AssertionError((self.root / "native-query-server.log").read_text())
+                        time.sleep(0.1)
+
+            def stop():
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+                if prefix[0] == "docker":
+                    subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+                log.close()
+            return connect, stop
+
+        refused = [
+            native(f"CREATE TABLE {table} (marker TEXT)"),
+            native(f"INSERT INTO {table} (marker) VALUES ('remote')"),
+            native(f"ATTACH DATABASE '{vacuum.as_posix()}' AS probe"),
+            native(f"VACUUM INTO '{vacuum.as_posix()}'"),
+            native('SELECT * FROM "__iql__.control.gc.txn_table"'),
+            native("SELECT 1 AS one"),
+        ]
+        connections = []
+        try:
+            connect, stop = serve([])
+            try:
+                connection = connect()
+                connections.append(connection)
+                for sql in refused:
+                    for prepare in [False, True]:
+                        try:
+                            connection.execute(sql, prepare=prepare)
+                            raise AssertionError("remote NATIVEQUERY was accepted: " + sql)
+                        except psycopg.Error as error:
+                            assert disabled in str(error), (sql, prepare, str(error))
+                assert not vacuum.exists(), "refused NATIVEQUERY wrote a database file"
+                assert len(connection.execute("SELECT 1 AS one;").fetchall()) == 1, "session unusable after refusal"
+            finally:
+                for connection in connections:
+                    connection.close()
+                connections = []
+                stop()
+            connect, stop = serve(["--allow-remote-native-query"])
+            try:
+                writer, reader = connect(), connect()
+                connections += [writer, reader]
+                writer.execute(native(f"CREATE TABLE {table} (marker TEXT)"))
+                writer.execute(native(f"INSERT INTO {table} (marker) VALUES ('enabled')"))
+                assert reader.execute(native(f"SELECT marker FROM {table}")).fetchall() == [("enabled",)]
+                assert reader.execute(native(f"SELECT marker FROM {table}"), prepare=True).fetchall() == [("enabled",)]
+            finally:
+                for connection in connections:
+                    connection.close()
+                stop()
+        finally:
+            result = subprocess.run(self.prefix + ["exec", native(f"DROP TABLE IF EXISTS {table}")] + self.flags,
+                                    text=True, capture_output=True, timeout=30, env=self.env)
+            assert result.returncode == 0, result.stderr
+
     def variable_identifiers_work_in_ddl_and_table_mutations(self):
         import uuid
         name = 'session_variable_' + uuid.uuid4().hex[:10]

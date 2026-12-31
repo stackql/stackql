@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackql-labs/omnisdk/public/authentication"
 	"github.com/stackql-labs/omnisdk/public/authorization"
 	"github.com/stackql-labs/omnisdk/public/principal"
 	lrucache "github.com/stackql/stackql-parser/go/cache"
@@ -33,11 +34,14 @@ import (
 )
 
 // Keep these tests serial: the plan cache flag and active transaction store are process-wide.
-func newPlannerContext(t *testing.T) handler.HandlerContext {
+func newPlannerContext(t *testing.T, configure ...func(*dto.RuntimeCtx)) handler.HandlerContext {
 	t.Helper()
 	runtime, err := stackqltestutil.GetRuntimeCtx("", "json", t.Name())
 	require.NoError(t, err)
 	runtime.ApplicationFilesRootPath = t.TempDir()
+	for _, f := range configure {
+		f(runtime)
+	}
 	bundle, err := entryutil.BuildInputBundle(*runtime)
 	require.NoError(t, err)
 	db, err := bundle.GetSQLEngine().GetDB()
@@ -57,6 +61,23 @@ func enablePlanCache(t *testing.T) {
 	previous := PlanCacheEnabled
 	t.Cleanup(func() { PlanCacheEnabled = previous })
 	PlanCacheEnabled = "true"
+}
+
+func TestRemoteNativeQueryRequiresOperatorOptIn(t *testing.T) {
+	const query = "NATIVEQUERY 'SELECT 1 AS one';"
+	for _, allowed := range []bool{false, true} {
+		hc := newPlannerContext(t, func(rc *dto.RuntimeCtx) { rc.AllowRemoteNativeQuery = allowed })
+		buildPlan(t, hc, query)
+		local := hc.GetExecutionContext()
+		hc.SetExecutionContext(accessmanagement.WithEvidence(local, authentication.Evidence{}))
+		_, err := tryPlan(hc, query)
+		if allowed {
+			require.NoError(t, err)
+		} else {
+			require.ErrorIs(t, err, errRemoteNativeQueryDisabled)
+		}
+		hc.SetExecutionContext(local)
+	}
 }
 
 func tryPlan(hc handler.HandlerContext, query string) (plan.Plan, error) {

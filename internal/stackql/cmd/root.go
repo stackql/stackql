@@ -195,6 +195,8 @@ func init() {
 		"Comma-separated environment variable names, file paths or profiles that remote clients may select as credential sources; '*' allows any (disabled by default)")
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.AllowSecretDereference, "allow-secret-dereference", false,
 		"Allow secret values in SQL expressions, results and execution artifacts")
+	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.AllowRemoteNativeQuery, "allow-remote-native-query", false,
+		"Allow pgwire and MCP HTTP clients to run NATIVEQUERY against the backing database with its configured role's authority (disabled by default)")
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.LocalReader, "local-reader", false, "Use a private OS reader policy for exec, shell or MCP stdio")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.Governance, "governance.config", "", "JSON resource limits and protected fields")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.AccessConfigFile, "access.config", "", "Caller access configuration: JSON {\"path\":\"/path/to/access.json\"}; token credentials use STACKQL_CALLER_TOKEN locally")
