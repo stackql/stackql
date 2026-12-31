@@ -13,6 +13,7 @@ import (
 	"github.com/stackql-labs/omnisdk/pkg/sqlfn"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
 	"github.com/stackql/stackql/internal/stackql/omnistaging"
+	"github.com/stackql/stackql/pkg/astformat"
 )
 
 // resolvedDocQuery retains analyzer-owned handles independently of SQL names.
@@ -590,11 +591,11 @@ func backendExpressionFormatter(inner sqlparser.NodeFormatter) sqlparser.NodeFor
 		switch value := node.(type) {
 		case *sqlparser.SQLVal:
 			if value.Type == sqlparser.StrVal {
-				buf.Myprintf("'%s'", strings.ReplaceAll(string(value.Val), "'", "''"))
+				buf.WriteString(astformat.QuoteStringLiteral(string(value.Val)))
 				return
 			}
 		case sqlparser.ColIdent:
-			buf.Myprintf(`"%s"`, strings.ReplaceAll(value.GetRawVal(), `"`, `""`))
+			buf.WriteString(astformat.QuoteIdentifier(value.GetRawVal()))
 			return
 		}
 		if inner == nil {

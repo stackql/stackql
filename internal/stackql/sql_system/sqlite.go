@@ -20,6 +20,7 @@ import (
 	"github.com/stackql/stackql/internal/stackql/sqlengine"
 	"github.com/stackql/stackql/internal/stackql/typing"
 
+	"github.com/stackql/stackql/pkg/astformat"
 	"github.com/stackql/stackql/pkg/serde"
 )
 
@@ -537,10 +538,7 @@ func (eng *sqLiteSystem) RefreshMaterializedView(naiveViewName string,
 	varargs ...any) error {
 	fullyQualifiedRelationName := eng.getFullyQualifiedRelationName(naiveViewName)
 	//nolint:gosec // no viable alternative
-	deleteQuery := fmt.Sprintf(`
-		DELETE FROM "%s"`,
-		fullyQualifiedRelationName,
-	)
+	deleteQuery := "DELETE FROM " + astformat.QuoteIdentifier(fullyQualifiedRelationName)
 	txn, err := eng.sqlEngine.GetTx()
 	if err != nil {
 		return err
@@ -587,7 +585,8 @@ func (eng *sqLiteSystem) InsertIntoPhysicalTable(naiveTableName string,
 		return fmt.Errorf("cannot refresh materialized view = '%s': not found", fullyQualifiedRelationName)
 	}
 	//nolint:gosec // no viable alternative
-	insertQuery := fmt.Sprintf(`INSERT INTO "%s" %s %s`, fullyQualifiedRelationName, columnsString, selectQuery)
+	insertQuery := fmt.Sprintf(
+		`INSERT INTO %s %s %s`, astformat.QuoteIdentifier(fullyQualifiedRelationName), columnsString, selectQuery)
 	_, err = txn.Exec(insertQuery, varargs...)
 	if err != nil {
 		txn.Rollback()
@@ -611,9 +610,8 @@ func (eng *sqLiteSystem) DropMaterializedView(naiveViewName string) error {
 	WHERE
 	  view_name = ?
 	`
-	dropTableQuery := fmt.Sprintf(`
-	DROP TABLE IF EXISTS "%s"
-	`, fullyQualifiedRelationName)
+	//nolint:gosec // identifier is delimited via astformat.QuoteIdentifier
+	dropTableQuery := "DROP TABLE IF EXISTS " + astformat.QuoteIdentifier(fullyQualifiedRelationName)
 	tx, err := eng.sqlEngine.GetTx()
 	if err != nil {
 		return err
@@ -824,13 +822,10 @@ func (eng *sqLiteSystem) DropPhysicalTable(naiveTableName string,
 	DELETE FROM "__iql__.tables"
 	WHERE table_name = ?
 	`
-	dropTableQuery := fmt.Sprintf(`
-	DROP TABLE "%s"
-	`, fullyQualifiedTableName)
+	//nolint:gosec // identifier is delimited via astformat.QuoteIdentifier
+	dropTableQuery := "DROP TABLE " + astformat.QuoteIdentifier(fullyQualifiedTableName)
 	if ifExists {
-		dropTableQuery = fmt.Sprintf(`
-		DROP TABLE IF EXISTS "%s"
-		`, fullyQualifiedTableName)
+		dropTableQuery = "DROP TABLE IF EXISTS " + astformat.QuoteIdentifier(fullyQualifiedTableName)
 	}
 	dropColsQuery := `
 	DELETE
@@ -1087,30 +1082,15 @@ func (eng *sqLiteSystem) QueryNamespaced(
 	)
 }
 
-func (eng *sqLiteSystem) QueryMaterializedView(
-	colzString,
-	actualRelationName,
-	whereClause string,
-) (*sql.Rows, error) {
-	return eng.sqlEngine.Query(
-		fmt.Sprintf(
-			`SELECT %s FROM "%s" WHERE %s`,
-			colzString,
-			actualRelationName,
-			whereClause,
-		),
-	)
-}
-
 func (eng *sqLiteSystem) generateTableDDL(
 	relationName string,
 	colz []typing.RelationalColumn,
 ) string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf(`CREATE TABLE "%s" ( `, relationName))
+	sb.WriteString(fmt.Sprintf(`CREATE TABLE %s ( `, astformat.QuoteIdentifier(relationName)))
 	var colzString []string
 	for _, col := range colz {
-		colzString = append(colzString, fmt.Sprintf(`"%s" %s`, col.GetName(), col.GetType()))
+		colzString = append(colzString, fmt.Sprintf(`%s %s`, astformat.QuoteIdentifier(col.GetName()), col.GetType()))
 	}
 	sb.WriteString(strings.Join(colzString, ", "))
 	sb.WriteString(" ) ")
@@ -1123,10 +1103,10 @@ func (eng *sqLiteSystem) generateTableInsertDMLFromViewSelect(
 	colz []typing.RelationalColumn,
 ) string {
 	sb := strings.Builder{}
-	sb.WriteString(fmt.Sprintf(`INSERT INTO "%s" ( `, relationName))
+	sb.WriteString(fmt.Sprintf(`INSERT INTO %s ( `, astformat.QuoteIdentifier(relationName)))
 	var colzString []string
 	for _, col := range colz {
-		colzString = append(colzString, fmt.Sprintf(`"%s"`, col.GetName()))
+		colzString = append(colzString, astformat.QuoteIdentifier(col.GetName()))
 	}
 	sb.WriteString(strings.Join(colzString, ", "))
 	sb.WriteString(" ) ")
@@ -1264,7 +1244,7 @@ func (eng *sqLiteSystem) runMaterializedViewCreate(
 }
 
 func (eng *sqLiteSystem) DelimitFullyQualifiedRelationName(fqtn string) string {
-	return fmt.Sprintf(`"%s"`, fqtn)
+	return astformat.QuoteIdentifier(fqtn)
 }
 
 //nolint:errcheck // TODO: establish pattern

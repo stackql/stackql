@@ -3524,6 +3524,68 @@ Basic Subquery Returns Results
     ...    dummyapp.io
     ...    stdout=${CURDIR}/tmp/Basic-Subquery-Returns-Results.tmp
 
+Generated Backend SQL Keeps Quote Delimiters In Literals And Identifiers As Data
+    [Documentation]    Regression for issue 821: literals and identifiers containing quote delimiters are quoted correctly for the backend.
+    ${inputStr} =    Catenate
+    ...    create table t_821 (n text);
+    ...    insert into t_821 (n) select 'O''Reilly';
+    ...    insert into t_821 (n) values ('x'' OR 1=1 --');
+    ...    insert into t_821 (n) select name from google.compute.firewalls where project = 'testing-project' and name = 'default-allow-ssh';
+    ...    select n from t_821 where n != 'it''s' and n != 'default-allow-ssh' order by n;
+    ...    select count(*) as provider_rows from t_821 where n = 'default-allow-ssh';
+    ...    create materialized view mv_821 as select n as "a""b" from t_821 where n = 'O''Reilly';
+    ...    select * from mv_821;
+    ...    select name as "fw""name" from google.compute.firewalls where project = 'testing-project' and name = 'default-allow-ssh';
+    ...    select name from google.compute.firewalls where project = 'testing-project' and name = 'x'' OR 1=1 --';
+    ...    drop materialized view mv_821;
+    ...    drop table t_821;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |--------------|
+    ...    |${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}n${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |--------------|
+    ...    |${SPACE}O'Reilly${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |--------------|
+    ...    |${SPACE}x'${SPACE}OR${SPACE}1=1${SPACE}--${SPACE}|
+    ...    |--------------|
+    ...    |---------------|
+    ...    |${SPACE}provider_rows${SPACE}|
+    ...    |---------------|
+    ...    |${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}1${SPACE}|
+    ...    |---------------|
+    ...    |----------|
+    ...    |${SPACE}${SPACE}${SPACE}a"b${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |----------|
+    ...    |${SPACE}O'Reilly${SPACE}|
+    ...    |----------|
+    ...    |-------------------|
+    ...    |${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}fw"name${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|
+    ...    |-------------------|
+    ...    |${SPACE}default-allow-ssh${SPACE}|
+    ...    |-------------------|
+    ...    |------|
+    ...    |${SPACE}name${SPACE}|
+    ...    |------|
+    ${stdErrStr} =    Catenate    SEPARATOR=\n
+    ...    DDL${SPACE}Execution${SPACE}Completed
+    ...    insert${SPACE}into${SPACE}table${SPACE}completed
+    ...    insert${SPACE}into${SPACE}table${SPACE}completed
+    ...    DDL${SPACE}Execution${SPACE}Completed
+    ...    DDL${SPACE}Execution${SPACE}Completed
+    ...    DDL${SPACE}Execution${SPACE}Completed
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${stdErrStr}
+    ...    stdout=${CURDIR}/tmp/Generated-Backend-SQL-Keeps-Quote-Delimiters-In-Literals-And-Identifiers-As-Data.tmp
+    ...    stderr=${CURDIR}/tmp/Generated-Backend-SQL-Keeps-Quote-Delimiters-In-Literals-And-Identifiers-As-Data-stderr.tmp
+
 Select Expression Function Expression Alias Reference Alongside Wildcard Returns Results
     Pass Execution If    "${SQL_BACKEND}" == "postgres_tcp"    This is a genuine case of difference. Postgres does not support aliased colummns in where clauses.
     ${inputStr} =    CATENATE    select *, JSON_EXTRACT(sourceRanges, '$[0]') sr from google.compute.firewalls where project = 'testing-project' and sr = '0.0.0.0/0';

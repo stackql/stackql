@@ -1,7 +1,6 @@
 package astformat
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
@@ -67,6 +66,12 @@ func PostgresSelectExprsFormatter(buf *sqlparser.TrackedBuffer, node sqlparser.S
 		sb := buf
 		sb.AstPrintf(node, "%s(%v, %s)", constants.SQLFuncGroupConcatPostgres, node.Exprs[0], `','`)
 		return
+	case *sqlparser.SQLVal:
+		if formatBackendStringLiteral(buf, node) {
+			return
+		}
+		node.Format(buf)
+		return
 
 	default:
 		node.Format(buf)
@@ -79,7 +84,7 @@ func formatColIdent(node sqlparser.ColIdent, buf *sqlparser.TrackedBuffer) {
 		sqlparser.FormatID(buf, node.String(), node.Lowered(), node.AtCount())
 		return
 	}
-	buf.WriteString(fmt.Sprintf(`"%s"`, strings.ReplaceAll(node.String(), `"`, `""`)))
+	buf.WriteString(QuoteIdentifier(node.String()))
 }
 
 func isSqliteKeyword(term string) bool {
@@ -95,7 +100,7 @@ func formatColIdentCaseInsensitive(node sqlparser.ColIdent, buf *sqlparser.Track
 	if isSqliteKeyword(node.String()) || strings.IndexFunc(node.String(), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
 	}) >= 0 {
-		buf.WriteString(fmt.Sprintf(`"%s"`, strings.ReplaceAll(node.String(), `"`, `""`)))
+		buf.WriteString(QuoteIdentifier(node.String()))
 		return
 	}
 	buf.WriteString(node.String())
@@ -104,7 +109,7 @@ func formatColIdentCaseInsensitive(node sqlparser.ColIdent, buf *sqlparser.Track
 func formatColName(node *sqlparser.ColName, buf *sqlparser.TrackedBuffer) {
 	tableNameStr := node.Qualifier.GetRawVal()
 	if tableNameStr != "" {
-		buf.WriteString(fmt.Sprintf(`"%s".`, strings.ReplaceAll(tableNameStr, `"`, `""`)))
+		buf.WriteString(QuoteIdentifier(tableNameStr) + ".")
 	}
 	formatColIdent(node.Name, buf)
 }

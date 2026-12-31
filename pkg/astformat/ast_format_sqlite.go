@@ -9,6 +9,12 @@ func SQLiteSelectExprsFormatter(buf *sqlparser.TrackedBuffer, node sqlparser.SQL
 	case sqlparser.ColIdent:
 		formatColIdentCaseInsensitive(node, buf)
 		return
+	case *sqlparser.SQLVal:
+		if formatBackendStringLiteral(buf, node) {
+			return
+		}
+		node.Format(buf)
+		return
 
 	default:
 		node.Format(buf)
