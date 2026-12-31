@@ -102,6 +102,33 @@ Exec Json Payload Integral Value For Integer Property Validates
     ...    select echoed_body from (exec stackql_native_test.coerce.settings.update @serviceId \= 'svc-3' @@json \= '{"backupPeriodInHours": 24, "retryCount": 3}');
     ...    {"backupPeriodInHours":24,"retryCount":3}
 
+Exec Bare Boolean Literal Argument Sent As JSON Boolean
+    [Documentation]    stackql #924: a bare true is an EXEC argument value, as it is in SET and
+    ...    INSERT; it reaches the wire as a JSON boolean, the same as the quoted form.
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select echoed_body from (exec stackql_native_test.coerce.settings.update @serviceId \= 'svc-3', @enabled \= true, @label \= 'on');
+    ...    {"enabled":true,"label":"on"}
+
+Exec Bare False Literal Argument Sent As JSON Boolean
+    [Documentation]    stackql #924: a bare FALSE (any case) is an EXEC argument value.
+    Should StackQL Exec Inline Contain
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    select echoed_body from (exec stackql_native_test.coerce.settings.update @serviceId \= 'svc-3', @enabled \= FALSE);
+    ...    {"enabled":false}
+
 Exec Json Payload Fractional Value For Integer Property Rejected
     Should Stackql Exec Inline Contain Stderr
     ...    ${STACKQL_EXE}
