@@ -226,6 +226,21 @@ the existing credentials intact, and remote `AUTH` failures return a generic err
 are logged on the server. Inline values and session secrets remain available. Local `exec`, `shell`
 and MCP stdio are trusted and unaffected.
 
+## Native SQL on server surfaces
+
+`NATIVEQUERY` sends SQL straight to the backing database. Clients of the PostgreSQL wire server
+(simple and extended protocol) and MCP over HTTP are refused at plan time, before anything reaches
+the database, regardless of MCP mode, unless the operator starts StackQL with
+`--allow-remote-native-query`. Local `exec`, `shell` and MCP stdio are unaffected.
+
+Enabling the flag gives every remote client the full authority of the configured backend role,
+including reads and writes of StackQL control and cache tables shared by all sessions, and SQLite
+statements such as `ATTACH` or `VACUUM INTO` that create files the server process can write. The
+embedded pure-Go SQLite driver offers no per-statement authorizer, so StackQL cannot narrow this
+further. With a PostgreSQL backend, connect as a least-privilege role that owns only the StackQL
+schemas and has no superuser, `pg_execute_server_program`, `pg_read_server_files` or
+`pg_write_server_files` membership.
+
 ## Session document merge
 
 ```sql

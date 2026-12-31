@@ -1,11 +1,13 @@
 package planbuilder
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/stackql/stackql/internal/stackql/accessmanagement"
 	"github.com/stackql/stackql/internal/stackql/handler"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/builder_input"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
@@ -37,6 +39,9 @@ var (
 	// only string "false" will disable.
 	PlanCacheEnabled string           = defaultPlanCacheEnabled //nolint:revive,gochecknoglobals // acceptable
 	_                planGraphBuilder = &standardPlanGraphBuilder{}
+
+	errRemoteNativeQueryDisabled = errors.New( //nolint:gochecknoglobals // sentinel error
+		"NATIVEQUERY is disabled for remote clients; the operator may enable it with --allow-remote-native-query")
 )
 
 func isPlanCacheEnabled() bool {
@@ -790,6 +795,10 @@ func (pgb *standardPlanGraphBuilder) handleNativeQuery(pbi planbuilderinput.Plan
 	node, ok := pbi.GetNativeQuery()
 	if !ok {
 		return fmt.Errorf("could not cast statement of type '%T' to required Purge", pbi.GetStatement())
+	}
+	if accessmanagement.Remote(handlerCtx.GetExecutionContext()) &&
+		!handlerCtx.GetRuntimeContext().AllowRemoteNativeQuery {
+		return errRemoteNativeQueryDisabled
 	}
 	rns := primitivebuilder.NewRawNativeSelect(pgb.planGraphHolder, handlerCtx, pbi.GetTxnCtrlCtrs(), node.QueryString)
 

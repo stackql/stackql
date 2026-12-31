@@ -6,6 +6,7 @@ type RuntimeCtx struct {
 	AllowPersistentSecrets       bool
 	ClientCredentialSources      string
 	AllowSecretDereference       bool
+	AllowRemoteNativeQuery       bool
 	AccessConfigFile             string
 	Governance                   string
 	LocalReader                  bool
@@ -239,6 +240,7 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		AllowPersistentSecrets:  rc.AllowPersistentSecrets,
 		ClientCredentialSources: rc.ClientCredentialSources,
 		AllowSecretDereference:  rc.AllowSecretDereference,
+		AllowRemoteNativeQuery:  rc.AllowRemoteNativeQuery,
 		AccessConfigFile:        rc.AccessConfigFile,
 		Governance:              rc.Governance, LocalReader: rc.LocalReader,
 		APIRequestTimeout:            rc.APIRequestTimeout,

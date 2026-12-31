@@ -1129,6 +1129,24 @@ MCP HTTPS Run Mutation Refused In Read Only
     Should Not Be Equal As Integers    ${lifecycle_result.rc}    0
     Should Contain    ${lifecycle_result.stderr}    read_only
 
+MCP HTTP Full Access Refuses Native Query Without Operator Opt In
+    [Documentation]    full_access does not grant raw backing-store SQL; the operator gate
+    ...                --allow-remote-native-query is independent of the MCP mode.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Sleep         5s
+    FOR    ${action}    IN    run_select_query    run_mutation_query
+        ${result}=    Run Process          ${STACKQL_MCP_CLIENT_EXE}
+        ...                  exec
+        ...                  \-\-client\-type\=http
+        ...                  \-\-url\=http://127.0.0.1:9912
+        ...                  \-\-exec.action      ${action}
+        ...                  \-\-exec.args        {"sql":"NATIVEQUERY 'SELECT 1 AS one';"}
+        ...                  stdout=${CURDIR}${/}tmp${/}MCP-HTTP-Native-Query-Refused-${action}.txt
+        ...                  stderr=${CURDIR}${/}tmp${/}MCP-HTTP-Native-Query-Refused-${action}-stderr.txt
+        Should Not Be Equal As Integers    ${result.rc}    0
+        Should Contain    ${result.stderr}    NATIVEQUERY is disabled for remote clients
+    END
+
 # ===========================================================================
 # Mode contract.  The test MCP client does NOT advertise elicitation, so the
 # safe and delete_safe modes hit the refuse-with-message fallback path.  The

@@ -163,3 +163,6 @@ Nested Union Completes With One Branch Slot
 
 Remote Clients Cannot Redirect Credential Sources
     Remote Clients Cannot Redirect Credential Sources
+
+Remote Native Query Requires Operator Opt In
+    Remote Native Query Requires Operator Opt In
