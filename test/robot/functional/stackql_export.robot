@@ -174,9 +174,12 @@ Export User Space Table and then Access From RDBMSs Over Stackql Postgres Server
     ...    select id, name, magnitude from stackql_export.my_silly_export_table_two order by id;
     ${dbName} =    Set Variable If    "${SQL_BACKEND}" == "postgres_tcp"     postgres    sqlite
     ${queryString} =    Set Variable If    "${SQL_BACKEND}" == "postgres_tcp"     ${queryStringPostgres}    ${queryStringSQLite}
+    # The batched inserts and the single inserts above all execute, so each row lands twice.
     ${queryOutputStr} =    Catenate    SEPARATOR=\n
     ...    id,name,magnitude
     ...    1,one,1.0
+    ...    1,one,1.0
+    ...    2,two,2.0
     ...    2,two,2.0
     Should RDBMS Query Return CSV Result
     ...    ${dbName}
