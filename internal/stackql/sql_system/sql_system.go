@@ -65,7 +65,6 @@ type SQLSystem interface {
 		varargs ...any) error
 	DropMaterializedView(viewName string) error
 	GetMaterializedViewByName(viewName string) (internaldto.RelationDTO, bool)
-	QueryMaterializedView(colzString, actualRelationName, whereClause string) (*sql.Rows, error)
 
 	// Tables, both permanent and temp
 	CreatePhysicalTable(

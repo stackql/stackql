@@ -95,3 +95,29 @@ func TestString(t *testing.T) {
 		})
 	}
 }
+
+func TestBackendFormattersKeepHostileTextAsData(t *testing.T) {
+	p, err := parser.NewParser()
+	assert.NoError(t, err)
+	stmt, err := p.ParseQuery(`select "a""b" from t where kind = 'O''Reilly' or kind = 'x'' OR 1=1 --' or kind = 'c:\\dir'`)
+	assert.NoError(t, err)
+	for name, formatter := range map[string]sqlparser.NodeFormatter{
+		"sqlite":   SQLiteSelectExprsFormatter,
+		"postgres": PostgresSelectExprsFormatter,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := String(stmt, formatter)
+			assert.Contains(t, got, `'O''Reilly'`)
+			assert.Contains(t, got, `'x'' OR 1=1 --'`)
+			assert.Contains(t, got, `'c:\dir'`)
+			assert.Contains(t, got, `"a""b"`)
+			assert.NotContains(t, got, `\'`)
+		})
+	}
+}
+
+func TestQuoteHelpers(t *testing.T) {
+	assert.Equal(t, `'it''s'`, QuoteStringLiteral("it's"))
+	assert.Equal(t, `'a\b'`, QuoteStringLiteral(`a\b`))
+	assert.Equal(t, `"a""b"`, QuoteIdentifier(`a"b`))
+}

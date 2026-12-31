@@ -19,6 +19,7 @@ import (
 	"github.com/stackql/stackql/internal/stackql/logging"
 	"github.com/stackql/stackql/internal/stackql/sqlengine"
 	"github.com/stackql/stackql/internal/stackql/typing"
+	"github.com/stackql/stackql/pkg/astformat"
 	"github.com/stackql/stackql/pkg/serde"
 )
 
@@ -575,7 +576,7 @@ func (eng *postgresSystem) InsertIntoPhysicalTable(naiveTableName string,
 	}
 	// guard against systemic weirdness and trust users not to be weird
 	if naiveTableName == fullyQualifiedRelationName {
-		fullyQualifiedRelationName = fmt.Sprintf(`"%s"`, naiveTableName)
+		fullyQualifiedRelationName = astformat.QuoteIdentifier(naiveTableName)
 	}
 	//nolint:gosec // no viable alternative
 	insertQuery := fmt.Sprintf("INSERT INTO %s %s %s", fullyQualifiedRelationName, columnsString, selectQuery)
@@ -604,7 +605,7 @@ func (eng *postgresSystem) DropMaterializedView(naiveViewName string) error {
 	// TODO: clean up this legacy guard
 	delimitedRelationName := fullyQualifiedRelationName
 	if fullyQualifiedRelationName == naiveViewName {
-		delimitedRelationName = fmt.Sprintf(`"%s"`, fullyQualifiedRelationName)
+		delimitedRelationName = astformat.QuoteIdentifier(fullyQualifiedRelationName)
 	}
 	dropTableQuery := fmt.Sprintf(`
 	DROP TABLE IF EXISTS %s
@@ -799,7 +800,7 @@ func (eng *postgresSystem) DropPhysicalTable(naiveTableName string,
 	// TODO: clean up this legacy guard
 	delimitedTableName := fullyQualifiedTableName
 	if fullyQualifiedTableName == naiveTableName {
-		delimitedTableName = fmt.Sprintf(`"%s"`, fullyQualifiedTableName)
+		delimitedTableName = astformat.QuoteIdentifier(fullyQualifiedTableName)
 	}
 	dropTableQuery := fmt.Sprintf(`
 	DROP TABLE %s
@@ -862,7 +863,7 @@ func (eng *postgresSystem) GetFullyQualifiedRelationName(tableName string) strin
 }
 
 func (eng *postgresSystem) DelimitFullyQualifiedRelationName(fqtn string) string {
-	quote := func(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
+	quote := astformat.QuoteIdentifier
 	if eng.IsRelationExported(fqtn) {
 		return quote(eng.exportNamespace) + "." + quote(strings.TrimPrefix(fqtn, eng.exportNamespace+"."))
 	}
@@ -1140,21 +1141,6 @@ func (eng *postgresSystem) getCurrentTable(
 	), err
 }
 
-func (eng *postgresSystem) QueryMaterializedView(
-	colzString,
-	actualRelationName,
-	whereClause string,
-) (*sql.Rows, error) {
-	return eng.sqlEngine.Query(
-		fmt.Sprintf(
-			`SELECT %s FROM "%s" WHERE %s`,
-			colzString,
-			actualRelationName,
-			whereClause,
-		),
-	)
-}
-
 func (eng *postgresSystem) generateTableDDL(
 	relationName string,
 	colz []typing.RelationalColumn,
@@ -1167,7 +1153,7 @@ func (eng *postgresSystem) generateTableDDL(
 		if colType == "" {
 			colType = "TEXT"
 		}
-		colzString = append(colzString, fmt.Sprintf(`"%s" %s`, col.GetName(), colType))
+		colzString = append(colzString, fmt.Sprintf(`%s %s`, astformat.QuoteIdentifier(col.GetName()), colType))
 	}
 	sb.WriteString(strings.Join(colzString, ", "))
 	sb.WriteString(" ) ")
@@ -1192,7 +1178,7 @@ func (eng *postgresSystem) generateTableInsertDMLFromViewSelect(
 	sb.WriteString(fmt.Sprintf(`INSERT INTO %s ( `, relationName))
 	var colzString []string
 	for _, col := range colz {
-		colzString = append(colzString, fmt.Sprintf(`"%s"`, col.GetName()))
+		colzString = append(colzString, astformat.QuoteIdentifier(col.GetName()))
 	}
 	sb.WriteString(strings.Join(colzString, ", "))
 	sb.WriteString(" ) ")
