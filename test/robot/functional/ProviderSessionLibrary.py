@@ -420,7 +420,7 @@ class ProviderSessionLibrary:
     def hostile_provider_archives_are_contained(self):
         import io
         import tarfile
-        base = Path(tempfile.mkdtemp(prefix="stackql-archive-"))
+        base = Path(tempfile.mkdtemp(prefix="stackql-archive-", dir=self.root))
         doc_root = base / "registry"
         provider_dir = doc_root / "src/evil"
         (provider_dir / "v1.0.0").mkdir(parents=True)
@@ -456,9 +456,11 @@ class ProviderSessionLibrary:
                 if body:
                     self.wfile.write(body)
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        in_docker = self.prefix[0] == "docker"
+        server = ThreadingHTTPServer(("0.0.0.0" if in_docker else "127.0.0.1", 0), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        registry = json.dumps({"url": f"http://127.0.0.1:{server.server_port}", "localDocRoot": str(doc_root), "verifyConfig": {"nopVerify": True}})
+        host = "host.docker.internal" if in_docker else "127.0.0.1"
+        registry = json.dumps({"url": f"http://{host}:{server.server_port}", "localDocRoot": str(doc_root), "verifyConfig": {"nopVerify": True}})
         flags = ["--approot", str(base / "app"), "--registry", registry]
         hostile = {
             "traversal": archive(("v1.0.0/provider.yaml", b"hostile", None), ("v1.0.0/../../../escape", b"x", None)),
