@@ -214,6 +214,18 @@ resets require `session/config:write`. Per-variable/per-secret owner and group g
 implemented. Resolved SQL objects are checked before execution; variable substitution grants no
 additional provider/backend permission. Existing credential reload remains a separate mechanism.
 
+## Credential sources on server surfaces
+
+On remote surfaces (the PostgreSQL wire server and MCP over HTTP), a client cannot point session
+credentials at a server-side environment variable, file or profile. `AUTH LOGIN` and `SET` of
+`$.auth.<provider>` or `$.providers.<alias>.auth` fields such as `credentialsenvvar`,
+`credentialsfilepath`, `*_env_var`, `*_path`, `aws_profile` or federation token sources are
+rejected unless the new value is unchanged, empty, or named in the operator flag
+`--allowed-client-credential-sources` (comma-separated; `*` allows any). A rejected change leaves
+the existing credentials intact, and remote `AUTH` failures return a generic error while details
+are logged on the server. Inline values and session secrets remain available. Local `exec`, `shell`
+and MCP stdio are trusted and unaffected.
+
 ## Session document merge
 
 ```sql

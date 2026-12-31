@@ -4,6 +4,7 @@ import "strconv"
 
 type RuntimeCtx struct {
 	AllowPersistentSecrets       bool
+	ClientCredentialSources      string
 	AllowSecretDereference       bool
 	AccessConfigFile             string
 	Governance                   string
@@ -235,10 +236,11 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 
 func (rc RuntimeCtx) Copy() RuntimeCtx {
 	return RuntimeCtx{
-		AllowPersistentSecrets: rc.AllowPersistentSecrets,
-		AllowSecretDereference: rc.AllowSecretDereference,
-		AccessConfigFile:       rc.AccessConfigFile,
-		Governance:             rc.Governance, LocalReader: rc.LocalReader,
+		AllowPersistentSecrets:  rc.AllowPersistentSecrets,
+		ClientCredentialSources: rc.ClientCredentialSources,
+		AllowSecretDereference:  rc.AllowSecretDereference,
+		AccessConfigFile:        rc.AccessConfigFile,
+		Governance:              rc.Governance, LocalReader: rc.LocalReader,
 		APIRequestTimeout:            rc.APIRequestTimeout,
 		AuthRaw:                      rc.AuthRaw,
 		CABundle:                     rc.CABundle,

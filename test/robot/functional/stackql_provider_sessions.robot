@@ -160,3 +160,6 @@ Union Fetches Provider Branches Concurrently And Removes Duplicates
 Nested Union Completes With One Branch Slot
     [Tags]    union-concurrency
     Nested Union Respects One Branch Slot    (SELECT 1 AS n UNION ALL SELECT 2 AS other) UNION ALL SELECT 3 AS n;
+
+Remote Clients Cannot Redirect Credential Sources
+    Remote Clients Cannot Redirect Credential Sources

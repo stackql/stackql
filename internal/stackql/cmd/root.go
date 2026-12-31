@@ -191,6 +191,8 @@ func vcsBuildDate() string {
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.AllowPersistentSecrets, "allow-persistent-secrets", false,
 		"Allow persistent OS secret stores (disabled by default)")
+	rootCmd.PersistentFlags().StringVar(&runtimeCtx.ClientCredentialSources, "allowed-client-credential-sources", "",
+		"Comma-separated environment variable names, file paths or profiles that remote clients may select as credential sources; '*' allows any (disabled by default)")
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.AllowSecretDereference, "allow-secret-dereference", false,
 		"Allow secret values in SQL expressions, results and execution artifacts")
 	rootCmd.PersistentFlags().BoolVar(&runtimeCtx.LocalReader, "local-reader", false, "Use a private OS reader policy for exec, shell or MCP stdio")

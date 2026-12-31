@@ -2,12 +2,15 @@ package intrinsic
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/stackql-labs/omnisdk/pkg/omnisdk"
 	"github.com/stackql/stackql-parser/go/vt/sqlparser"
+	"github.com/stackql/stackql/internal/stackql/accessmanagement"
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
+	"github.com/stackql/stackql/internal/stackql/logging"
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 )
 
@@ -23,7 +26,17 @@ func authFunc(ctx queryContext, node *sqlparser.Auth) func() internaldto.Executo
 		candidate := configured.Clone()
 		candidate.OAuthSession, candidate.AWSSSOSession = nil, nil
 		configureAuthCandidate(candidate, node)
+		call := executionContext(ctx)
+		if err = accessmanagement.CheckCredentialSources(call,
+			ctx.GetRuntimeContext().ClientCredentialSources, configured, candidate); err != nil {
+			return internaldto.NewErroneousExecutorOutput(err)
+		}
 		if err = authenticateCandidate(ctx, node.Provider, candidate); err != nil {
+			if accessmanagement.Remote(call) {
+				// Source paths and parse details stay in server logs, not client errors.
+				logging.GetLogger().Warnf("AUTH for provider %q failed: %v", node.Provider, err)
+				err = fmt.Errorf("authentication failed for provider %q", node.Provider)
+			}
 			return internaldto.NewErroneousExecutorOutput(err)
 		}
 		candidate.Active = true

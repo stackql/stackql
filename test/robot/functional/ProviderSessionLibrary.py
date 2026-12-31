@@ -739,6 +739,119 @@ esac
                 subprocess.run(['docker', 'rm', '-f', container], capture_output=True, timeout=30)
             log.close()
 
+    def remote_clients_cannot_redirect_credential_sources(self):
+        import socket
+        import time
+        import uuid
+        import psycopg
+        env_names = {"ROBOT_OPERATOR_TOKEN": "operator-token", "ROBOT_PROBE_TOKEN": "probe-token"}
+        previous = {name: self.env.get(name) for name in env_names}
+        self.env.update(env_names)
+        operator_auth = ["--auth", json.dumps({"widgets": {"type": "bearer", "credentialsenvvar": "ROBOT_OPERATOR_TOKEN"}})]
+        denied = "credential source changes are disabled"
+        server_file = "/var/run/secrets/server-only-token"
+        redirects = [
+            self.setting("auth.widgets.credentialsenvvar", "ROBOT_PROBE_TOKEN"),
+            self.setting("auth.widgets", {"type": "bearer", "credentialsfilepath": server_file}),
+            "AUTH LOGIN widgets SA '' 'ROBOT_PROBE_TOKEN';",
+            "AUTH LOGIN widgets SA '" + server_file + "' '';",
+            self.setting("providers.probe", {"provider": "widgets", "tenancy": "probe", "auth": {"type": "bearer", "credentialsenvvar": "ROBOT_PROBE_TOKEN"}, "params": {"region": "probe"}}),
+        ]
+
+        def serve(extra_flags):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            prefix = list(self.prefix)
+            container = "stackql-credential-source-test-" + uuid.uuid4().hex[:10]
+            if prefix[0] == "docker":
+                position = prefix.index("--entrypoint")
+                prefix[position:position] = ["--name", container, "-p", f"127.0.0.1:{port}:{port}"] + [
+                    part for name, value in env_names.items() for part in ("-e", name + "=" + value)]
+            log = open(self.root / "credential-source-server.log", "w")
+            process = subprocess.Popen(prefix + ["srv", "--pgsrv.address=0.0.0.0", f"--pgsrv.port={port}"] + self.flags + operator_auth + extra_flags,
+                                       stdout=log, stderr=log, env=self.env)
+
+            def connect():
+                for attempt in range(100):
+                    try:
+                        return psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql", sslmode="disable", autocommit=True, connect_timeout=1)
+                    except psycopg.OperationalError:
+                        if process.poll() is not None or attempt == 99:
+                            log.flush()
+                            raise AssertionError((self.root / "credential-source-server.log").read_text())
+                        time.sleep(0.1)
+
+            def stop():
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+                if prefix[0] == "docker":
+                    subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+                log.close()
+            return connect, stop
+
+        def bearer(connection, region, alias="widgets"):
+            before = len(self.calls)
+            assert connection.execute(f"SELECT id FROM {alias}.things.widgets WHERE region = '{region}';").fetchall() == [(region,)]
+            return [header for header, _ in self.calls[before:]]
+
+        connections = []
+        try:
+            connect, stop = serve([])
+            try:
+                first, second = connect(), connect()
+                connections += [first, second]
+                assert bearer(first, "first") == ["Bearer operator-token"]
+                for sql in redirects:
+                    before = len(self.calls)
+                    try:
+                        first.execute(sql)
+                        raise AssertionError("remote credential source change was accepted: " + sql)
+                    except psycopg.Error as error:
+                        assert denied in str(error), (sql, str(error))
+                        assert server_file not in str(error), "server path leaked to client"
+                    assert len(self.calls) == before, "denied change reached the provider"
+                    assert bearer(first, "first") == ["Bearer operator-token"], sql
+                    assert bearer(second, "second") == ["Bearer operator-token"], sql
+                first.execute(self.setting("providers.inline", {"provider": "widgets", "tenancy": "inline", "auth": {"type": "bearer", "credentials": "inline-token"}}))
+                assert bearer(first, "first", "inline") == ["Bearer inline-token"]
+                assert bearer(second, "second") == ["Bearer operator-token"]
+                first.close()
+                third = connect()
+                connections.append(third)
+                assert bearer(third, "third") == ["Bearer operator-token"]
+            finally:
+                for connection in connections:
+                    connection.close()
+                connections = []
+                stop()
+            connect, stop = serve(["--allowed-client-credential-sources=ROBOT_PROBE_TOKEN"])
+            try:
+                allowed = connect()
+                connections.append(allowed)
+                allowed.execute(self.setting("auth.widgets.credentialsenvvar", "ROBOT_PROBE_TOKEN"))
+                assert bearer(allowed, "allowed") == ["Bearer probe-token"]
+                try:
+                    allowed.execute(self.setting("auth.widgets.credentialsenvvar", "ROBOT_OPERATOR_TOKEN_OTHER"))
+                    raise AssertionError("source outside the operator allowlist was accepted")
+                except psycopg.Error as error:
+                    assert denied in str(error), str(error)
+                assert bearer(allowed, "allowed") == ["Bearer probe-token"]
+            finally:
+                for connection in connections:
+                    connection.close()
+                stop()
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    self.env.pop(name, None)
+                else:
+                    self.env[name] = value
+
     def variable_identifiers_work_in_ddl_and_table_mutations(self):
         import uuid
         name = 'session_variable_' + uuid.uuid4().hex[:10]

@@ -594,7 +594,6 @@ func (hc *standardHandlerContext) setConfigAtPath(path string, rhs interface{}, 
 	}
 }
 
-//nolint:nestif // Whole-object replacement and field reset intentionally have distinct semantics.
 func (hc *standardHandlerContext) setAuthContextAtPath(path string, rhs interface{}, scope string) error {
 	hc.authMapMutex.Lock()
 	defer hc.authMapMutex.Unlock()
@@ -617,20 +616,8 @@ func (hc *standardHandlerContext) setAuthContextAtPath(path string, rhs interfac
 	if err = json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
-	if len(parts) == 1 {
-		if rhs == nil {
-			fields = map[string]interface{}{}
-		} else {
-			var ok bool
-			fields, ok = rhs.(map[string]interface{})
-			if !ok {
-				return fmt.Errorf("auth configuration must be an object")
-			}
-		}
-	} else {
-		if err = updateSessionField(fields, parts[1:], rhs); err != nil {
-			return err
-		}
+	if fields, err = applyAuthFieldUpdate(fields, parts, rhs); err != nil {
+		return err
 	}
 	var updated dto.AuthCtx
 	if err = decodeSessionObject(fields, &updated); err != nil {
@@ -639,6 +626,10 @@ func (hc *standardHandlerContext) setAuthContextAtPath(path string, rhs interfac
 	if len(parts) == 2 && parts[1] == "aws_profile" {
 		// Omni checks that the new profile uses the same Identity Center session.
 		updated.AWSSSOSession = candidate.AWSSSOSession
+	}
+	if err = accessmanagement.CheckCredentialSources(hc.GetExecutionContext(),
+		hc.runtimeContext.ClientCredentialSources, candidate, &updated); err != nil {
+		return err
 	}
 	if scope == "local" {
 		hc.authContexts = hc.authContexts.Clone()
@@ -649,6 +640,24 @@ func (hc *standardHandlerContext) setAuthContextAtPath(path string, rhs interfac
 	hc.authContexts[parts[0]] = &updated
 	delete(hc.docAuthProviders, parts[0])
 	return nil
+}
+
+// applyAuthFieldUpdate replaces the whole object for a provider path, or
+// resets one field for a nested path.
+func applyAuthFieldUpdate(
+	fields map[string]interface{}, parts []string, rhs interface{},
+) (map[string]interface{}, error) {
+	if len(parts) > 1 {
+		return fields, updateSessionField(fields, parts[1:], rhs)
+	}
+	if rhs == nil {
+		return map[string]interface{}{}, nil
+	}
+	replacement, ok := rhs.(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("auth configuration must be an object")
+	}
+	return replacement, nil
 }
 
 func (hc *standardHandlerContext) GetNamespaceCollection() tablenamespace.Collection {
