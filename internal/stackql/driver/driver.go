@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stackql-labs/omnisdk/public/authentication"
@@ -59,7 +60,7 @@ func (sdf *basicStackQLDriverFactory) newSQLDriver() (StackQLDriver, error) {
 		return nil, orcErr
 	}
 	clonedCtx.SetTxnCounterMgr(txCtr)
-	buf := bytes.NewBuffer([]byte{})
+	buf := &debugCapture{}
 	if sdf.isCaptureDebug {
 		logging.GetLogger().Debugln("debug mode enabled")
 		clonedCtx.SetOutErrFile(buf)
@@ -151,7 +152,7 @@ type portalMeta struct {
 
 type basicStackQLDriver struct {
 	postgresBinding func(context.Context) context.Context
-	debugBuf        *bytes.Buffer
+	debugBuf        *debugCapture
 	handlerCtx      handler.HandlerContext
 	txnOrchestrator transaction.Orchestrator
 	shapeInferrer   queryshape.Inferrer
@@ -160,9 +161,46 @@ type basicStackQLDriver struct {
 	portalCache     map[string]*portalMeta
 }
 
+// maxDebugNoticeBytes bounds the debug output retained for one statement.
+const maxDebugNoticeBytes = 64 << 10
+
+const debugTruncatedNotice = "\n... debug output truncated"
+
+// debugCapture retains at most maxDebugNoticeBytes of debug output between
+// reads, so a session never accumulates or replays earlier statements' notices.
+type debugCapture struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	truncated bool
+}
+
+func (d *debugCapture) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if room := maxDebugNoticeBytes - d.buf.Len(); len(p) > room {
+		d.buf.Write(p[:max(room, 0)])
+		d.truncated = true
+		return len(p), nil
+	}
+	return d.buf.Write(p)
+}
+
+// take returns the output captured since the previous call and clears it.
+func (d *debugCapture) take() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := d.buf.String()
+	if d.truncated {
+		out += debugTruncatedNotice
+	}
+	d.buf.Reset()
+	d.truncated = false
+	return out
+}
+
 func (dr *basicStackQLDriver) GetDebugStr() string {
 	if dr.debugBuf != nil {
-		return dr.debugBuf.String()
+		return dr.debugBuf.take()
 	}
 	return ""
 }
@@ -173,7 +211,7 @@ func (dr *basicStackQLDriver) Close() error {
 	dr.stmtCache = nil
 	dr.portalCache = nil
 	if dr.debugBuf != nil {
-		dr.debugBuf.Reset()
+		dr.debugBuf.take()
 	}
 	return nil
 }

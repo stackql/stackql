@@ -65,14 +65,25 @@ func (s *SimpleWireServer) serveProtected(address string) error {
 	defer listener.Close()
 	const maxHandshakes = 64
 	handshakeSlots := make(chan struct{}, maxHandshakes)
+	// Each protected connection runs its own wire server, so the session cap
+	// is enforced here across all of them.
+	var sessionSlots chan struct{}
+	if s.rtCtx.PGSrvMaxConnections > 0 {
+		sessionSlots = make(chan struct{}, s.rtCtx.PGSrvMaxConnections)
+	}
 	for {
 		conn, acceptErr := listener.Accept()
 		if acceptErr != nil {
 			return acceptErr
 		}
+		if !tryAcquire(sessionSlots) {
+			_ = conn.Close()
+			continue
+		}
 		select {
 		case handshakeSlots <- struct{}{}:
 			go func() {
+				defer release(sessionSlots)
 				defer conn.Close()
 				var panicErr error // logged by RecoverAsError; the connection just closes
 				defer iqlerror.RecoverAsError(&panicErr, "PostgreSQL connection")
@@ -83,18 +94,41 @@ func (s *SimpleWireServer) serveProtected(address string) error {
 				}
 			}()
 		default:
+			release(sessionSlots)
 			_ = conn.Close()
 		}
 	}
 }
-func (s *SimpleWireServer) authenticate(raw net.Conn) func() {
-	const timeout = 20 * time.Second
-	deadline := time.Now().Add(timeout)
-	if raw.SetDeadline(deadline) != nil {
-		return nil
+
+func tryAcquire(slots chan struct{}) bool {
+	if slots == nil {
+		return true
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
+	select {
+	case slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func release(slots chan struct{}) {
+	if slots != nil {
+		<-slots
+	}
+}
+
+func (s *SimpleWireServer) authenticate(raw net.Conn) func() {
+	ctx := context.Background()
+	if timeout := s.rtCtx.PGSrvHandshakeTimeout; timeout > 0 {
+		deadline := time.Now().Add(timeout)
+		if raw.SetDeadline(deadline) != nil {
+			return nil
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
 	conf := s.authority.TLSConfig()
 	if conf == nil {
 		conf = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -124,8 +158,8 @@ func (s *SimpleWireServer) authenticate(raw net.Conn) func() {
 		return nil
 	}
 	bound.BindPostgres(bind)
-	srv, err := wire.NewServer(wire.SQLBackendFactory(oneBackend{bound}),
-		wire.IsCaptureDebug(s.rtCtx.PGSrvIsDebugNoticesEnabled))
+	srv, err := wire.NewServer(append([]wire.OptionFn{wire.SQLBackendFactory(oneBackend{bound}),
+		wire.IsCaptureDebug(s.rtCtx.PGSrvIsDebugNoticesEnabled)}, sessionLimits(s.rtCtx)...)...)
 	if err != nil || conn.SetDeadline(time.Time{}) != nil {
 		return nil
 	}

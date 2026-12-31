@@ -1,6 +1,9 @@
 package dto
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 type RuntimeCtx struct {
 	AllowPersistentSecrets       bool
@@ -51,6 +54,10 @@ type RuntimeCtx struct {
 	PGSrvRawTLSCfg               string
 	PGSrvRawSrvCfg               string
 	PGSrvIsDebugNoticesEnabled   bool
+	PGSrvMaxConnections          int
+	PGSrvHandshakeTimeout        time.Duration
+	PGSrvIdleTimeout             time.Duration
+	PGSrvStatementTimeout        time.Duration
 	ExportAlias                  string
 	ProviderStr                  string
 	RegistryRaw                  string
@@ -109,6 +116,14 @@ func setBool(bPtr *bool, val string) error {
 	b, err := strconv.ParseBool(val)
 	if err == nil {
 		*bPtr = b
+	}
+	return err
+}
+
+func setDuration(dPtr *time.Duration, val string) error {
+	d, err := time.ParseDuration(val)
+	if err == nil {
+		*dPtr = d
 	}
 	return err
 }
@@ -214,6 +229,14 @@ func (rc *RuntimeCtx) Set(key string, val string) error {
 		rc.PGSrvRawSrvCfg = val
 	case PgSrvIsDebugNoticesEnabledKey:
 		retVal = setBool(&rc.PGSrvIsDebugNoticesEnabled, val)
+	case PgSrvMaxConnectionsKey:
+		retVal = setInt(&rc.PGSrvMaxConnections, val)
+	case PgSrvHandshakeTimeoutKey:
+		retVal = setDuration(&rc.PGSrvHandshakeTimeout, val)
+	case PgSrvIdleTimeoutKey:
+		retVal = setDuration(&rc.PGSrvIdleTimeout, val)
+	case PgSrvStatementTimeoutKey:
+		retVal = setDuration(&rc.PGSrvStatementTimeout, val)
 	case QueryCacheSizeKey:
 		retVal = setInt(&rc.QueryCacheSize, val)
 	case RegistryRawKey:
@@ -287,6 +310,10 @@ func (rc RuntimeCtx) Copy() RuntimeCtx {
 		PGSrvRawTLSCfg:               rc.PGSrvRawTLSCfg,
 		PGSrvRawSrvCfg:               rc.PGSrvRawSrvCfg,
 		PGSrvIsDebugNoticesEnabled:   rc.PGSrvIsDebugNoticesEnabled,
+		PGSrvMaxConnections:          rc.PGSrvMaxConnections,
+		PGSrvHandshakeTimeout:        rc.PGSrvHandshakeTimeout,
+		PGSrvIdleTimeout:             rc.PGSrvIdleTimeout,
+		PGSrvStatementTimeout:        rc.PGSrvStatementTimeout,
 		ExportAlias:                  rc.ExportAlias,
 		ProviderStr:                  rc.ProviderStr,
 		RegistryRaw:                  rc.RegistryRaw,

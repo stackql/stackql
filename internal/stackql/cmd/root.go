@@ -22,6 +22,7 @@ import (
 	"path"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/stackql/stackql/internal/stackql/buildinfo"
 	"github.com/stackql/stackql/internal/stackql/config"
@@ -295,6 +296,11 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.PGSrvRawTLSCfg, dto.PgSrvRawTLSCfgKey, "", "tls config for server, for server mode only")
 	rootCmd.PersistentFlags().StringVar(&runtimeCtx.PGSrvRawSrvCfg, dto.PgSrvRawSrvCfgKey, "{}", "miscellaneous config for server, for server mode only")
 	rootCmd.PersistentFlags().IntVar(&runtimeCtx.PGSrvPort, dto.PgSrvPortKey, 5466, "TCP server port, for server mode only") //nolint:mnd // TODO: investigate
+
+	rootCmd.PersistentFlags().IntVar(&runtimeCtx.PGSrvMaxConnections, dto.PgSrvMaxConnectionsKey, 100, "Maximum concurrent PostgreSQL wire sessions; further connections are rejected with SQLSTATE 53300; 0 means unlimited, for server mode only") //nolint:mnd // default connection cap
+	rootCmd.PersistentFlags().DurationVar(&runtimeCtx.PGSrvHandshakeTimeout, dto.PgSrvHandshakeTimeoutKey, 20*time.Second, "Deadline for a PostgreSQL wire client to complete TLS, authentication and startup; 0 disables, for server mode only")    //nolint:mnd // default handshake deadline
+	rootCmd.PersistentFlags().DurationVar(&runtimeCtx.PGSrvIdleTimeout, dto.PgSrvIdleTimeoutKey, 0, "Terminate PostgreSQL wire sessions idle for longer than this (SQLSTATE 57P05); 0 disables, for server mode only")
+	rootCmd.PersistentFlags().DurationVar(&runtimeCtx.PGSrvStatementTimeout, dto.PgSrvStatementTimeoutKey, 0, "Cancel PostgreSQL wire statements running longer than this (SQLSTATE 57014); the session remains usable; 0 disables, for server mode only")
 
 	rootCmd.PersistentFlags().StringSliceVar(&runtimeCtx.VarList, dto.VarListKey, []string{}, "list of variables to be used in queries")
 

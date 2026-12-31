@@ -447,6 +447,72 @@ class MCPLimitsLibrary:
         rows = connection.execute("SELECT id FROM mcp_limits.testing.items WHERE region = '" + region + "';").fetchall()
         assert rows == [(region,)], rows
 
+    def pgwire_connection_cap_is_enforced(self):
+        import psycopg
+        self.release.set()
+        with self._pgwire(["--pgsrv.maxconnections=1"]) as (connect, process, port):
+            first = connect()
+            try:
+                try:
+                    psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql",
+                                    sslmode="disable", autocommit=True, connect_timeout=5).close()
+                    raise AssertionError("a connection over the cap was accepted")
+                except psycopg.OperationalError as error:
+                    assert "53300" in str(error) or "too many" in str(error).lower(), str(error)
+                self._pg_select(first, uuid.uuid4().hex)
+            finally:
+                first.close()
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    fresh = psycopg.connect(host="127.0.0.1", port=port, user="stackql", dbname="stackql",
+                                            sslmode="disable", autocommit=True, connect_timeout=5)
+                    break
+                except psycopg.OperationalError:
+                    if time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.1)
+            try:
+                self._pg_select(fresh, uuid.uuid4().hex)
+            finally:
+                fresh.close()
+
+    def pgwire_statement_timeout_cancels_only_the_statement(self):
+        import psycopg
+        self.release.set()
+        with self._pgwire(["--pgsrv.statementtimeout=1s"]) as (connect, process, _):
+            connection = connect()
+            try:
+                started = time.monotonic()
+                try:
+                    connection.execute("SLEEP 20000;")
+                    raise AssertionError("a statement over the timeout completed")
+                except psycopg.Error as error:
+                    assert error.sqlstate == "57014", (error.sqlstate, str(error))
+                elapsed = time.monotonic() - started
+                assert elapsed < 10, f"statement timeout took {elapsed:.1f}s"
+                self._pg_select(connection, uuid.uuid4().hex)
+            finally:
+                connection.close()
+
+    def pgwire_debug_notices_are_not_replayed(self):
+        self.release.set()
+        with self._pgwire(["--pgsrv.debug.enable", "--http.log.enabled"]) as (connect, process, _):
+            connection = connect()
+            notices = []
+            connection.add_notice_handler(lambda diag: notices.append(diag.message_detail or ""))
+            try:
+                regions = [uuid.uuid4().hex for _ in range(3)]
+                for region in regions:
+                    notices.clear()
+                    self._pg_select(connection, region)
+                    text = "\n".join(notices)
+                    assert region in text, f"debug notice for {region} missing: {text!r}"
+                    for earlier in regions[:regions.index(region)]:
+                        assert earlier not in text, f"notice for {earlier} replayed: {text!r}"
+            finally:
+                connection.close()
+
     def pgwire_request_panic_discards_only_that_session(self):
         import psycopg
         self.release.set()
