@@ -13,6 +13,7 @@ import (
 	"github.com/stackql/stackql/internal/stackql/parserutil"
 	"github.com/stackql/stackql/internal/stackql/primitive"
 	"github.com/stackql/stackql/internal/stackql/primitivegraph"
+	"github.com/stackql/stackql/internal/stackql/sql_system"
 	"github.com/stackql/stackql/internal/stackql/util"
 	"github.com/stackql/stackql/pkg/astformat"
 )
@@ -42,6 +43,10 @@ func (ddo *ddl) Build() error {
 		switch actionLowered {
 		case "create":
 			unqualifiedTableName := strings.Trim(astformat.String(parserDDLObj.Table, sqlSystem.GetASTFormatter()), `"`)
+			if sql_system.IsReservedRelationName(unqualifiedTableName) {
+				return internaldto.NewErroneousExecutorOutput(
+					fmt.Errorf("relation name '%s' is reserved for internal use", unqualifiedTableName))
+			}
 			fullyQualifiedTableName := drmCfg.GetFullyQualifiedRelationName(unqualifiedTableName)
 			isTable := parserutil.IsCreatePhysicalTable(parserDDLObj)
 			isTempTable := parserutil.IsCreateTemporaryPhysicalTable(parserDDLObj)
@@ -106,6 +111,9 @@ func (ddo *ddl) Build() error {
 			}
 			tableName := strings.Trim(astformat.String(parserDDLObj.FromTables[0], sqlSystem.GetASTFormatter()), `"`)
 			if parserutil.IsDropMaterializedView(parserDDLObj) { //nolint:gocritic // apathy
+				if _, exists := sqlSystem.GetMaterializedViewByName(tableName); !exists && parserDDLObj.IfExists {
+					break
+				}
 				err := sqlSystem.DropMaterializedView(tableName)
 				if err != nil {
 					return internaldto.NewErroneousExecutorOutput(err)

@@ -52,6 +52,9 @@ func materialize(
 	ctx queryContext, system sql_system.SQLSystem, original sqlparser.SelectStatement,
 	name, ddl string, replace, refresh bool,
 ) error {
+	if !refresh && sql_system.IsReservedRelationName(name) {
+		return fmt.Errorf("relation name '%s' is reserved for internal use", name)
+	}
 	names, open, err := planStatementRead(ctx, original, ctx.GetCurrentProvider(), 0, nil)
 	if err != nil {
 		return err

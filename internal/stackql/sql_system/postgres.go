@@ -613,6 +613,22 @@ func (eng *postgresSystem) DropMaterializedView(naiveViewName string) error {
 	if err != nil {
 		return err
 	}
+	// Only catalogued user relations may be dropped; this protects control and cache tables.
+	isManaged, err := isCatalogued(
+		tx,
+		`SELECT count(*) FROM "__iql__.materialized_views" WHERE view_name = $1 AND deleted_dttm IS NULL`,
+		fullyQualifiedRelationName,
+	)
+	if err != nil {
+		//nolint:errcheck // TODO: merge variadic error(s) into one
+		tx.Rollback()
+		return err
+	}
+	if !isManaged {
+		//nolint:errcheck // TODO: merge variadic error(s) into one
+		tx.Rollback()
+		return fmt.Errorf("materialized view '%s' does not exist", naiveViewName)
+	}
 	_, err = tx.Exec(dropRefQuery, fullyQualifiedRelationName)
 	if err != nil {
 		//nolint:errcheck // TODO: merge variadic error(s) into one
@@ -819,6 +835,25 @@ func (eng *postgresSystem) DropPhysicalTable(naiveTableName string,
 	tx, err := eng.sqlEngine.GetTx()
 	if err != nil {
 		return err
+	}
+	// Only catalogued user tables may be dropped; this protects control and cache tables.
+	isManaged, err := isCatalogued(
+		tx,
+		`SELECT count(*) FROM "__iql__.tables" WHERE table_name = $1 AND deleted_dttm IS NULL`,
+		fullyQualifiedTableName,
+	)
+	if err != nil {
+		//nolint:errcheck // TODO: merge variadic error(s) into one
+		tx.Rollback()
+		return err
+	}
+	if !isManaged {
+		//nolint:errcheck // TODO: merge variadic error(s) into one
+		tx.Rollback()
+		if ifExists {
+			return nil
+		}
+		return fmt.Errorf("table '%s' does not exist", naiveTableName)
 	}
 	_, err = tx.Exec(dropRefQuery, fullyQualifiedTableName)
 	if err != nil {
