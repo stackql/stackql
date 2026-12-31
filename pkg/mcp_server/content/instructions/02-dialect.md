@@ -41,7 +41,7 @@ Rewrites for the gaps: `WHERE x IN (SELECT ...)` -> inner join on a derived tabl
 - Limits: at most 1,024 iterations and 100,000 rows (counting duplicates `UNION` removes). Exceeding them fails with `omnisdk: recursive iteration limit 1024 exceeded` or `omnisdk: recursive row limit 100000 exceeded`.
 - `UNION` removes rows already produced, so a walk over cyclic data stops; `UNION ALL` keeps every row. Cloud resource hierarchies are trees, so `UNION ALL` with a depth counter is normal.
 - A list call for a container with no children adds `error processing response: unknown key <key>` (eg `unknown key folders`) to the `messages` of the `run_select_query` result. The rows are complete and the call is not an error; do not retry it.
-- `run_select_query` classifies `WITH RECURSIVE` as `unknown` (see server modes): `read_only` refuses it and `safe` / `delete_safe` ask for approval. `validate_select_query` is allowed in every mode and plans a recursive query without sending any requests, so it can pre-check one that the mode will not let you run.
+- `run_select_query` classifies a `WITH RECURSIVE` read like its non-recursive equivalent (see server modes), so a recursive walk over provider resources runs in every mode, `read_only` included. Each iteration sends requests, so the cost is bounded only by the limits above. `validate_select_query` plans a recursive query without sending any requests; use it to pre-check a walk before running it.
 
 ## Mutation shapes
 

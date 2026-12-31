@@ -1275,7 +1275,7 @@ MCP HTTP Mode Read Only Refuses Smuggled Statements
 
 MCP HTTP Mode Read Only Validates Common Table Expressions
     [Documentation]    validate_select_query is open in every mode and only explains: plain and recursive CTEs validate,
-    ...                a CTE heading a mutation is invalid, and a recursive query still cannot run in read_only.
+    ...                and a CTE heading a mutation is invalid.
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     FOR    ${sql}    IN
     ...    WITH b AS (select name, id from google.storage.buckets where project \= 'stackql\-demo') select name, id from b;
@@ -1299,14 +1299,29 @@ MCP HTTP Mode Read Only Validates Common Table Expressions
     Should Be Equal As Integers    ${cte_mut.rc}    0    ${cte_mut.stderr}
     ${cte_mut_obj}=    Parse MCP JSON Output    ${cte_mut.stdout}
     Should Be True    ${cte_mut_obj}[valid] == False    ${cte_mut.stdout}
+
+MCP HTTP Mode Read Only Runs Recursive Read
+    [Documentation]    Issue #980: a WITH RECURSIVE read is classified like its non-recursive equivalent, so the read_only
+    ...                server at 9920 runs it; a recursive CTE over an unresolved bare relation is still refused.
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     ${recursive_run}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
     ...    exec
     ...    \-\-client\-type\=http
     ...    \-\-url\=http://127.0.0.1:9920
     ...    \-\-exec.action    run_select_query
     ...    \-\-exec.args    {"sql":"WITH RECURSIVE nums(n) AS (select 1 AS n UNION ALL select n + 1 AS n from nums where n < 4) select n from nums;"}
-    Should Not Be Equal As Integers    ${recursive_run.rc}    0
-    Should Contain    ${recursive_run.stderr}    read_only
+    Should Be Equal As Integers    ${recursive_run.rc}    0    ${recursive_run.stderr}
+    ${recursive_obj}=    Parse MCP JSON Output    ${recursive_run.stdout}
+    ${recursive_values}=    Evaluate    [str(r['n']) for r in $recursive_obj['rows']]
+    Should Be Equal    ${recursive_values}    ${{['1', '2', '3', '4']}}
+    ${unresolved}=    Run Process    ${STACKQL_MCP_CLIENT_EXE}
+    ...    exec
+    ...    \-\-client\-type\=http
+    ...    \-\-url\=http://127.0.0.1:9920
+    ...    \-\-exec.action    run_select_query
+    ...    \-\-exec.args    {"sql":"WITH RECURSIVE walk(id) AS (select id from hidden_effect_view UNION ALL select id from walk) select id from walk;"}
+    Should Not Be Equal As Integers    ${unresolved.rc}    0
+    Should Contain    ${unresolved.stderr}    read_only
 
 MCP HTTP Mode Full Access Common Table Expression Rows Are Scalars
     [Documentation]    Rows from plain and recursive CTEs reach structuredContent as scalars, not database/sql nullable wrappers.

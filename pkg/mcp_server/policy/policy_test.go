@@ -62,6 +62,12 @@ func TestClassifyQuery(t *testing.T) {
 		{"SELECT * FROM (WITH hidden_view AS (SELECT 1) SELECT * FROM hidden_view) q JOIN hidden_view ON 1=1", policy.QueryClassUnknown},
 		{"WITH t AS (SELECT 'UPDATE') SELECT * FROM t", policy.QueryClassSelect},
 		{"WITH t AS (SELECT 1 /* EXEC x.y.z */) SELECT * FROM t", policy.QueryClassSelect},
+		// A recursive CTE is classified from its anchor and recursive terms.
+		{"WITH RECURSIVE nums(n) AS (SELECT 1 AS n UNION ALL SELECT n + 1 AS n FROM nums WHERE n < 4) SELECT n FROM nums", policy.QueryClassSelect},
+		{"WITH RECURSIVE walk(id) AS (SELECT f.id FROM google.cloudresourcemanager.folders f WHERE f.parent = 'x' UNION ALL SELECT f.id FROM walk w JOIN google.cloudresourcemanager.folders f ON f.parent = w.id) SELECT id FROM walk", policy.QueryClassSelect},
+		{"WITH RECURSIVE walk(id) AS (SELECT id FROM hidden_view UNION ALL SELECT id FROM walk) SELECT id FROM walk", policy.QueryClassUnknown},
+		{"WITH RECURSIVE walk(id) AS (SELECT 1 AS id UNION ALL SELECT w.id FROM walk w JOIN hidden_view h ON h.id = w.id) SELECT id FROM walk", policy.QueryClassUnknown},
+		{"WITH RECURSIVE nums(n) AS (SELECT 1 AS n UNION ALL SELECT n + 1 AS n FROM nums WHERE n < 4) SELECT n FROM nums; delete from t", policy.QueryClassMutationDelete},
 		// A CTE may also head a mutation; those must not be classed read-only.
 		{"WITH t AS (SELECT 1) DELETE FROM x WHERE id IN (SELECT * FROM t)", policy.QueryClassUnknown},
 		{"WITH t AS (SELECT 1) INSERT INTO x SELECT * FROM t", policy.QueryClassUnknown},

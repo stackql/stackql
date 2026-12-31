@@ -128,6 +128,10 @@ func classifyStatement(trimmed string) QueryClass {
 // relation outside a CTE is unresolved indirection, not evidence of a read.
 // Fully qualified provider resources may still be document or persisted views:
 // proving their effects requires a backend-owned semantic classification API.
+// A recursive WITH list is classified like a plain one: every CTE name is
+// registered before the anchor and recursive terms are walked, so iteration
+// only repeats reads of the same relations. Request volume is bounded by the
+// recursive iteration and row limits, not by this gate.
 func classifyReadAST(root sqlparser.SQLNode, inherited map[string]bool) QueryClass {
 	ctes := make(map[string]bool, len(inherited))
 	for name := range inherited {
@@ -135,9 +139,6 @@ func classifyReadAST(root sqlparser.SQLNode, inherited map[string]bool) QueryCla
 	}
 	class := QueryClassSelect
 	if selectNode, ok := root.(*sqlparser.Select); ok && selectNode.With != nil {
-		if selectNode.With.Recursive {
-			return QueryClassUnknown
-		}
 		for _, cte := range selectNode.With.CTEs {
 			ctes[cte.Name.GetRawVal()] = true
 		}
