@@ -140,7 +140,8 @@ Export User Space Table and then Access From RDBMSs Over Stackql Postgres Server
     ...    ${shellExe}     \-c    ${input}
     ...    stdout=${CURDIR}/tmp/Export-User-Space-Table-and-then-Access-From-RDBMSs-Over-Stackql-Postgres-Server.tmp
     ...    stderr=${CURDIR}/tmp/Export-User-Space-Table-and-then-Access-From-RDBMSs-Over-Stackql-Postgres-Server-stderr.tmp
-    Should Be Equal    ${result.stdout}    OK
+    # Every statement in the simple query batch executes and reports its own completion.
+    Should Be Equal    ${result.stdout}    OK\nOK\nOK
     ${ddlInputStr} =    Catenate
     ...    insert into my_silly_export_table_two(id, name, magnitude) values (1, 'one', 1.0);
     ${posixInput} =     Catenate
