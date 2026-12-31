@@ -375,3 +375,14 @@ Workflow needs `permissions: id-token: write`, then per cloud:
 ```
 
 The check runs before credentials are attached or a request is signed, for every page and redirect, and for logins and token refreshes. A refused destination receives no request and the query fails. The flag is operator configuration: clients cannot change it through SQL, and an invalid value refuses every destination.
+
+## Server variable policy
+
+A provider document's server URL can contain variables, such as a region or a cluster address, and a query may bind them like any other column. By default (`--http.serverVariablePolicy=open`) a value in the query takes precedence over the variable's `x-stackQL-envVar` and its declared `enum` is not enforced.
+
+`--http.serverVariablePolicy=strict` constrains those values before any request is sent:
+
+- A value must be one of the variable's declared `enum` values, and an enum-constrained variable must be bound to a literal.
+- A variable whose `x-stackQL-envVar` is set in the operator's environment is pinned: a query, `EXEC` input or session parameter default that supplies it is refused.
+
+The policy applies to every client, including `srv` and MCP clients, and clients cannot change it through SQL. Combine it with `--http.credentialDestinations` to also restrict variables that have neither an enum nor an operator pin, such as a free-form host.

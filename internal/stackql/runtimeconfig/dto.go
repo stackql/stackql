@@ -33,6 +33,7 @@ const (
 	DataflowComponentsMaxKey        string = "dataflow.components.max"
 	HTTPLogEnabledKey               string = "http.log.enabled"
 	HTTPCredentialDestinationsKey   string = "http.credentialDestinations" //nolint:gosec // no hardcoded credentials
+	HTTPServerVariablePolicyKey     string = "http.serverVariablePolicy"
 	HTTPMaxResponseBytesKey         string = "http.response.maxBytes"
 	HTTPMaxResultsKey               string = "http.response.maxResults"
 	HTTPPAgeLimitKey                string = "http.response.pageLimit"

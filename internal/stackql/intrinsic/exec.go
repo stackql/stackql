@@ -42,6 +42,9 @@ func execPlan(ctx queryContext, node *sqlparser.Exec) (omnisdk.Plan, omnisdk.Met
 		name := execInputName(signature, variable.ColIdent.GetRawVal())
 		params[name] = fmt.Sprint(textValue(value))
 	}
+	if err = checkExecServerVariablePolicy(ctx, address, signature, params); err != nil {
+		return nil, nil, err
+	}
 	if err = bindExecServerInputs(ctx, address, signature, params); err != nil {
 		return nil, nil, err
 	}

@@ -403,6 +403,9 @@ func planDocQuery(ctx queryContext, translated docQuery) (omnisdk.Plan, string, 
 	if environmentErr != nil {
 		return nil, "", environmentErr
 	}
+	if environmentErr = checkServerVariablePolicy(ctx, q, tables); environmentErr != nil {
+		return nil, "", environmentErr
+	}
 	q, environmentErr = bindServerEnvironment(q, tables)
 	if environmentErr != nil {
 		return nil, "", environmentErr

@@ -166,3 +166,6 @@ Remote Clients Cannot Redirect Credential Sources
 
 Remote Native Query Requires Operator Opt In
     Remote Native Query Requires Operator Opt In
+
+Strict Server Variable Policy Constrains Remote Endpoints
+    Strict Server Variable Policy Constrains Remote Endpoints
