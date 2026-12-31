@@ -404,6 +404,38 @@ func TestTranslateLikePostgres(t *testing.T) {
 	}
 }
 
+// A LIKE in a value position is a boolean value, not a row filter, and must be built the same way as
+// in WHERE: the select list and a CASE arm both go through the dialect's like (stackql #981).
+func TestTranslateLikeInValuePosition(t *testing.T) {
+	withUnstable(t, true)
+	for sql, want := range map[string]string{
+		"select login like 'a%' as matches from stackql_unstable_github.orgs.members":                             "like(a%, login)",
+		"select login not like 'a!%' escape '!' as matches from stackql_unstable_github.orgs.members":             "not(like(a!%, login, !))",
+		"select case when login like 'a%' then 1 else 0 end as matches from stackql_unstable_github.orgs.members": "case_when(like(a%, login), 1, 0)",
+	} {
+		sel := parseSelect(t, sql)
+		dq, err := newDocTranslator("", sqliteDialect{}).selectQuery(sel)
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		outputs := dq.getQuery().Select()
+		if len(outputs) != 1 {
+			t.Fatalf("%s: %d outputs", sql, len(outputs))
+		}
+		if got := describeExpr(outputs[0].Expr()); got != want {
+			t.Errorf("%s: got %s, want %s", sql, got, want)
+		}
+	}
+	sel := parseSelect(t, "select login like 'a%' as matches from stackql_unstable_github.orgs.members")
+	dq, err := newDocTranslator("", postgresDialect{}).selectQuery(sel)
+	if err != nil {
+		t.Fatalf("postgres: %v", err)
+	}
+	if got := describeExpr(dq.getQuery().Select()[0].Expr()); got != "like(login, a%)" {
+		t.Errorf("postgres: got %s, want like(login, a%%)", got)
+	}
+}
+
 // A comma-separated FROM, CROSS JOIN and a JOIN with no condition are cross joins; JOIN ... USING is
 // an inner join on each named column.
 func TestTranslateCrossAndUsing(t *testing.T) {

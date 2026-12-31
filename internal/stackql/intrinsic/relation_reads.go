@@ -473,7 +473,7 @@ func expandDerivedStars(
 	if err != nil {
 		return err
 	}
-	aliases, err := whereAliasOutputs(node)
+	aliases, err := whereAliasOutputs(translator.sqlDialect(), node)
 	if err != nil {
 		return err
 	}
