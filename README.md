@@ -340,6 +340,11 @@ For provider authentication, StackQL uses the provider's default configuration w
   # serve client requests over the Postgres wire protocol (psycopg2, etc.) 
   # clients are not authenticated unless mTLS is configured via --pgsrv.tls, so keep the listener on loopback otherwise
   stackql srv --pgsrv.address=127.0.0.1
+
+  # bound the server: connection cap (53300 beyond it), startup handshake deadline,
+  # idle session timeout (57P05) and per-statement timeout (57014, the session survives); 0 disables each
+  stackql srv --pgsrv.address=127.0.0.1 --pgsrv.maxconnections=100 --pgsrv.handshaketimeout=20s \
+    --pgsrv.idletimeout=30m --pgsrv.statementtimeout=5m
   ```
 
 To override a provider's default authentication, supply an auth JSON object with `--auth`, for example `stackql shell --auth="${AUTH}"`.

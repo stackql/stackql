@@ -57,3 +57,15 @@ MCP HTTP Request Panic Is Contained To The Request
 PostgreSQL Wire Request Panic Discards Only That Session
     Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     Pgwire Request Panic Discards Only That Session
+
+PostgreSQL Wire Connection Cap Rejects Excess Connections
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pgwire Connection Cap Is Enforced
+
+PostgreSQL Wire Statement Timeout Cancels Only The Statement
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pgwire Statement Timeout Cancels Only The Statement
+
+PostgreSQL Wire Debug Notices Are Not Replayed
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
+    Pgwire Debug Notices Are Not Replayed
