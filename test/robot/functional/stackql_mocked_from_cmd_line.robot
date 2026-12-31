@@ -1499,6 +1499,65 @@ Create Static Materialized View Scenario Working
     ...    stdout=${CURDIR}/tmp/Create-Static-Materialized-Scenario-Working.tmp
     ...    stderr=${CURDIR}/tmp/Create-Static-Materialized-Scenario-Working-stderr.tmp
 
+User DDL Cannot Drop Or Replace Internal Relations
+    [Documentation]    Regression for issue 823: user DDL may only drop catalogued user relations and may not create in the internal namespace.
+    ${inputStr} =    Catenate
+    ...    drop table "__iql__.control.generation";
+    ...    drop materialized view "__iql__.control.generation";
+    ...    drop table if exists "__iql__.control.generation";
+    ...    drop materialized view if exists "__iql__.control.generation";
+    ...    create or replace materialized view "__iql__.control.generation" as select 1 as one;
+    ...    create table "__iql__.control.generation" (id int);
+    ...    create table t_823 (id int, note text);
+    ...    drop table t_823;
+    ...    drop table t_823;
+    ...    create materialized view mv_823 as select 1 as one;
+    ...    create or replace materialized view mv_823 as select 2 as one;
+    ...    select one from mv_823;
+    ...    drop materialized view mv_823;
+    ...    drop materialized view mv_823;
+    ...    drop materialized view if exists mv_823;
+    ...    select 1 as live;
+    ${outputStr} =    Catenate    SEPARATOR=\n
+    ...    |-----|
+    ...    |${SPACE}one${SPACE}|
+    ...    |-----|
+    ...    |${SPACE}${SPACE}${SPACE}2${SPACE}|
+    ...    |-----|
+    ...    |------|
+    ...    |${SPACE}live${SPACE}|
+    ...    |------|
+    ...    |${SPACE}${SPACE}${SPACE}${SPACE}1${SPACE}|
+    ...    |------|
+    ${stdErrStr} =    Catenate    SEPARATOR=\n
+    ...    table '__iql__.control.generation' does not exist
+    ...    materialized view '__iql__.control.generation' does not exist
+    ...    DDL Execution Completed
+    ...    DDL Execution Completed
+    ...    relation name '__iql__.control.generation' is reserved for internal use
+    ...    relation name '__iql__.control.generation' is reserved for internal use
+    ...    DDL Execution Completed
+    ...    DDL Execution Completed
+    ...    table 't_823' does not exist
+    ...    DDL Execution Completed
+    ...    DDL Execution Completed
+    ...    DDL Execution Completed
+    ...    materialized view 'mv_823' does not exist
+    ...    DDL Execution Completed
+    Should Stackql Exec Inline Equal Both Streams
+    ...    ${STACKQL_EXE}
+    ...    ${OKTA_SECRET_STR}
+    ...    ${GITHUB_SECRET_STR}
+    ...    ${K8S_SECRET_STR}
+    ...    ${REGISTRY_NO_VERIFY_CFG_STR}
+    ...    ${AUTH_CFG_STR}
+    ...    ${SQL_BACKEND_CFG_STR_CANONICAL}
+    ...    ${inputStr}
+    ...    ${outputStr}
+    ...    ${stdErrStr}
+    ...    stdout=${CURDIR}/tmp/User-DDL-Cannot-Drop-Or-Replace-Internal-Relations.tmp
+    ...    stderr=${CURDIR}/tmp/User-DDL-Cannot-Drop-Or-Replace-Internal-Relations-stderr.tmp
+
 Create Dynamic Materialized View Scenario Working
     ${inputStr} =    Catenate
     ...    create materialized view silly_mv as select * from google.compute.firewalls where project = 'testing-project';
@@ -7830,7 +7889,7 @@ Unaliased Projection on View as Exemplified by Google Firewalls
     ...    google_firewalls_v
     ...    order by id asc, name asc
     ...    ;
-    ...    drop materialized view google_firewalls_v;
+    ...    drop view google_firewalls_v;
     ${outputStr} =    Catenate    SEPARATOR=\n
     ...    |---------------|------------------------|
     ...    |${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}id${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}name${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}${SPACE}|

@@ -147,3 +147,16 @@ func NewSQLSystem(
 		return nil, fmt.Errorf("cannot initialise sql system: cannot accomodate sql dialect '%s'", name)
 	}
 }
+
+func isCatalogued(tx *sql.Tx, countQuery string, relationName string) (bool, error) {
+	var count int
+	if err := tx.QueryRow(countQuery, relationName).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// IsReservedRelationName reports whether a user-supplied relation name falls in the engine-owned namespace.
+func IsReservedRelationName(name string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.Trim(name, `"`)), "__iql__")
+}
