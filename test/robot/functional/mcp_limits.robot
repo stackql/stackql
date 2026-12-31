@@ -55,4 +55,5 @@ MCP HTTP Request Panic Is Contained To The Request
     Request Panic Is Contained    http
 
 PostgreSQL Wire Request Panic Discards Only That Session
+    Pass Execution If    "%{IS_SKIP_MCP_TEST=false}" == "true"    Some platforms do not have the MCP client available
     Pgwire Request Panic Discards Only That Session
