@@ -160,7 +160,7 @@ func (d docTranslation) selectQuery(node *sqlparser.Select) (docQuery, error) {
 	if err != nil {
 		return nil, err
 	}
-	outputs, names, err := selectOutputs(node.SelectExprs)
+	outputs, names, err := selectOutputs(t.dialect, node.SelectExprs)
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +302,9 @@ func pushedLimit(limit *sqlparser.Limit) (int, error) {
 // what the parse holds as operators in the backend's dialect.
 type docTranslator interface {
 	catalogue() sqlfn.Dialect
+	// sqlDialect is the backend's dialect, used to build a LIKE the same way in
+	// a predicate and in a value position.
+	sqlDialect() sqlDialect
 	// selectQuery is a SELECT, whole.
 	selectQuery(node *sqlparser.Select) (docQuery, error)
 	// mutation is an INSERT, UPDATE or DELETE.
@@ -329,6 +332,8 @@ type docTranslation struct {
 }
 
 func (d docTranslation) catalogue() sqlfn.Dialect { return d.dialect.catalogue() }
+
+func (d docTranslation) sqlDialect() sqlDialect { return d.dialect }
 
 func (d docTranslation) source(node *sqlparser.Select) (translatedSource, error) {
 	t, where, err := d.translateSource(node)
@@ -409,7 +414,7 @@ func (t *translator) from(expr sqlparser.TableExpr, form query.JoinForm, on []qu
 func (t *translator) tableFunction(
 	node *sqlparser.TableValuedFuncTableExpr, form query.JoinForm, on []query.Predicate,
 ) error {
-	call, err := expression(node.FuncExpr)
+	call, err := expression(t.dialect, node.FuncExpr)
 	if err != nil {
 		return err
 	}
@@ -547,11 +552,11 @@ func (t *translator) predicate(expr sqlparser.Expr) (query.Predicate, error) {
 	case *sqlparser.ComparisonExpr:
 		return t.comparison(node)
 	case *sqlparser.IsExpr:
-		return isNull(node)
+		return isNull(t.dialect, node)
 	case *sqlparser.RangeCond:
-		return between(node)
+		return between(t.dialect, node)
 	case *sqlparser.FuncExpr:
-		call, err := expression(node)
+		call, err := expression(t.dialect, node)
 		if err != nil {
 			return nil, err
 		}
@@ -563,8 +568,8 @@ func (t *translator) predicate(expr sqlparser.Expr) (query.Predicate, error) {
 }
 
 // isNull is never unknown: is_null is true or false, so NOT of it is exact.
-func isNull(node *sqlparser.IsExpr) (query.Predicate, error) {
-	e, err := expression(node.Expr)
+func isNull(d sqlDialect, node *sqlparser.IsExpr) (query.Predicate, error) {
+	e, err := expression(d, node.Expr)
 	if err != nil {
 		return nil, err
 	}
@@ -578,11 +583,11 @@ func isNull(node *sqlparser.IsExpr) (query.Predicate, error) {
 		sqlparser.String(node), UnstablePrefix+"*")
 }
 
-func between(node *sqlparser.RangeCond) (query.Predicate, error) {
+func between(d sqlDialect, node *sqlparser.RangeCond) (query.Predicate, error) {
 	parts := []sqlparser.Expr{node.Left, node.From, node.To}
 	args := make([]query.Expr, 0, len(parts))
 	for _, part := range parts {
-		e, err := expression(part)
+		e, err := expression(d, part)
 		if err != nil {
 			return nil, err
 		}
@@ -596,11 +601,11 @@ func between(node *sqlparser.RangeCond) (query.Predicate, error) {
 }
 
 func (t *translator) comparison(node *sqlparser.ComparisonExpr) (query.Predicate, error) {
-	left, err := expression(node.Left)
+	left, err := expression(t.dialect, node.Left)
 	if err != nil {
 		return nil, err
 	}
-	right, err := expression(node.Right)
+	right, err := expression(t.dialect, node.Right)
 	if err != nil {
 		return nil, err
 	}
@@ -613,7 +618,7 @@ func (t *translator) comparison(node *sqlparser.ComparisonExpr) (query.Predicate
 		var escape query.Expr
 		if node.Escape != nil {
 			var escErr error
-			if escape, escErr = expression(node.Escape); escErr != nil {
+			if escape, escErr = expression(t.dialect, node.Escape); escErr != nil {
 				return nil, escErr
 			}
 		}
@@ -631,25 +636,22 @@ func (t *translator) comparison(node *sqlparser.ComparisonExpr) (query.Predicate
 	return query.NewCompare(op, left, right), nil
 }
 
-func expression(expr sqlparser.Expr) (query.Expr, error) {
+func expression(d sqlDialect, expr sqlparser.Expr) (query.Expr, error) {
 	switch node := expr.(type) {
 	case *sqlparser.ColName:
 		return query.NewColumn(node.Qualifier.Name.GetRawVal(), node.Name.GetRawVal()), nil
 	case *sqlparser.OrExpr:
 		// This parser formats the node as ||. In value position, retain that
 		// backend expression; predicate() handles logical OR separately.
-		return binaryExpression("||", node.Left, node.Right)
+		return binaryExpression(d, "||", node.Left, node.Right)
 	case *sqlparser.BinaryExpr:
 		if node.Operator != "||" && node.Operator != "+" && node.Operator != "-" &&
 			node.Operator != "*" && node.Operator != "/" && node.Operator != "%" {
 			return nil, fmt.Errorf("unsupported scalar operator %s", node.Operator)
 		}
-		return binaryExpression(node.Operator, node.Left, node.Right)
+		return binaryExpression(d, node.Operator, node.Left, node.Right)
 	case *sqlparser.ComparisonExpr:
-		if _, known := compareOps[node.Operator]; !known {
-			return nil, fmt.Errorf("unsupported scalar comparison %s", node.Operator)
-		}
-		return binaryExpression(node.Operator, node.Left, node.Right)
+		return comparisonExpression(d, node)
 	case *sqlparser.SQLVal:
 		return literal(node)
 	case sqlparser.BoolVal:
@@ -659,7 +661,7 @@ func expression(expr sqlparser.Expr) (query.Expr, error) {
 	case sqlparser.ValTuple:
 		items := make([]query.Expr, 0, len(node))
 		for _, item := range node {
-			translated, err := expression(item)
+			translated, err := expression(d, item)
 			if err != nil {
 				return nil, err
 			}
@@ -667,32 +669,67 @@ func expression(expr sqlparser.Expr) (query.Expr, error) {
 		}
 		return query.NewCollection(items...), nil
 	case *sqlparser.CaseExpr:
-		return caseExpression(node)
+		return caseExpression(d, node)
 	case *sqlparser.ConvertExpr:
-		value, err := expression(node.Expr)
+		value, err := expression(d, node.Expr)
 		if err != nil {
 			return nil, err
 		}
 		return query.NewCall("cast", value, query.NewLiteral(sqlparser.String(node.Type))), nil
 	case *sqlparser.FuncExpr:
-		return functionExpression(node)
+		return functionExpression(d, node)
 	default:
 		return nil, fmt.Errorf("'%s' cannot be applied to %s relations",
 			sqlparser.String(expr), UnstablePrefix+"*")
 	}
 }
 
-func conditionExpression(node sqlparser.Expr) (query.Expr, error) {
+func comparisonExpression(d sqlDialect, node *sqlparser.ComparisonExpr) (query.Expr, error) {
+	if node.Operator == sqlparser.LikeStr || node.Operator == sqlparser.NotLikeStr {
+		return likeExpression(d, node)
+	}
+	if _, known := compareOps[node.Operator]; !known {
+		return nil, fmt.Errorf("unsupported scalar comparison %s", node.Operator)
+	}
+	return binaryExpression(d, node.Operator, node.Left, node.Right)
+}
+
+// likeExpression translates LIKE in value position (select list or CASE arm).
+// It uses the dialect's like, as predicate() does, so the pattern is built the
+// same way in either position.
+func likeExpression(d sqlDialect, node *sqlparser.ComparisonExpr) (query.Expr, error) {
+	left, err := expression(d, node.Left)
+	if err != nil {
+		return nil, err
+	}
+	right, err := expression(d, node.Right)
+	if err != nil {
+		return nil, err
+	}
+	var escape query.Expr
+	if node.Escape != nil {
+		if escape, err = expression(d, node.Escape); err != nil {
+			return nil, err
+		}
+	}
+	like := d.like(left, right, escape)
+	if node.Operator == sqlparser.NotLikeStr {
+		return query.NewCall("not", like), nil
+	}
+	return like, nil
+}
+
+func conditionExpression(d sqlDialect, node sqlparser.Expr) (query.Expr, error) {
 	switch condition := node.(type) {
 	case *sqlparser.AndExpr:
-		return logicalExpression("and", condition.Left, condition.Right)
+		return logicalExpression(d, "and", condition.Left, condition.Right)
 	case *sqlparser.OrExpr:
-		return logicalExpression("or", condition.Left, condition.Right)
+		return logicalExpression(d, "or", condition.Left, condition.Right)
 	case *sqlparser.NotExpr:
-		test, err := conditionExpression(condition.Expr)
+		test, err := conditionExpression(d, condition.Expr)
 		return query.NewCall("not", test), err
 	case *sqlparser.IsExpr:
-		value, err := expression(condition.Expr)
+		value, err := expression(d, condition.Expr)
 		if err != nil {
 			return nil, err
 		}
@@ -705,24 +742,24 @@ func conditionExpression(node sqlparser.Expr) (query.Expr, error) {
 		}
 		return nil, fmt.Errorf("unsupported CASE test %s", condition.Operator)
 	default:
-		return expression(node)
+		return expression(d, node)
 	}
 }
 
-func logicalExpression(operator string, left, right sqlparser.Expr) (query.Expr, error) {
-	lhs, err := conditionExpression(left)
+func logicalExpression(d sqlDialect, operator string, left, right sqlparser.Expr) (query.Expr, error) {
+	lhs, err := conditionExpression(d, left)
 	if err != nil {
 		return nil, err
 	}
-	rhs, err := conditionExpression(right)
+	rhs, err := conditionExpression(d, right)
 	return query.NewCall(operator, lhs, rhs), err
 }
 
-func caseExpression(node *sqlparser.CaseExpr) (query.Expr, error) {
+func caseExpression(d sqlDialect, node *sqlparser.CaseExpr) (query.Expr, error) {
 	args := []query.Expr{}
 	name := "case_when"
 	if node.Expr != nil {
-		base, err := expression(node.Expr)
+		base, err := expression(d, node.Expr)
 		if err != nil {
 			return nil, err
 		}
@@ -735,11 +772,11 @@ func caseExpression(node *sqlparser.CaseExpr) (query.Expr, error) {
 		if node.Expr != nil {
 			translate = expression
 		}
-		test, err := translate(condition)
+		test, err := translate(d, condition)
 		if err != nil {
 			return nil, err
 		}
-		value, err := expression(branch.Val)
+		value, err := expression(d, branch.Val)
 		if err != nil {
 			return nil, err
 		}
@@ -748,7 +785,7 @@ func caseExpression(node *sqlparser.CaseExpr) (query.Expr, error) {
 	var otherwise query.Expr = query.NewLiteral(nil)
 	if node.Else != nil {
 		var err error
-		otherwise, err = expression(node.Else)
+		otherwise, err = expression(d, node.Else)
 		if err != nil {
 			return nil, err
 		}
@@ -756,7 +793,7 @@ func caseExpression(node *sqlparser.CaseExpr) (query.Expr, error) {
 	return query.NewCall(name, append(args, otherwise)...), nil
 }
 
-func functionExpression(node *sqlparser.FuncExpr) (query.Expr, error) {
+func functionExpression(d sqlDialect, node *sqlparser.FuncExpr) (query.Expr, error) {
 	if node.IsAggregate() || node.Distinct || node.Over != nil {
 		return nil, fmt.Errorf("'%s' cannot be applied to %s relations",
 			sqlparser.String(node), UnstablePrefix+"*")
@@ -768,7 +805,7 @@ func functionExpression(node *sqlparser.FuncExpr) (query.Expr, error) {
 			return nil, fmt.Errorf("argument '%s' cannot be applied to %s relations",
 				sqlparser.String(arg), UnstablePrefix+"*")
 		}
-		translated, err := expression(aliased.Expr)
+		translated, err := expression(d, aliased.Expr)
 		if err != nil {
 			return nil, err
 		}
@@ -777,12 +814,12 @@ func functionExpression(node *sqlparser.FuncExpr) (query.Expr, error) {
 	return query.NewCall(node.Name.Lowered(), args...), nil
 }
 
-func binaryExpression(operator string, left, right sqlparser.Expr) (query.Expr, error) {
-	lhs, err := expression(left)
+func binaryExpression(d sqlDialect, operator string, left, right sqlparser.Expr) (query.Expr, error) {
+	lhs, err := expression(d, left)
 	if err != nil {
 		return nil, err
 	}
-	rhs, err := expression(right)
+	rhs, err := expression(d, right)
 	if err != nil {
 		return nil, err
 	}
@@ -813,7 +850,7 @@ func literal(val *sqlparser.SQLVal) (query.Expr, error) {
 
 // selectOutputs names every output: an alias, else a bare column's own name,
 // else the host's legacy expression label. A star is left unnamed for omnisdk to expand.
-func selectOutputs(exprs sqlparser.SelectExprs) ([]query.Output, []string, error) {
+func selectOutputs(d sqlDialect, exprs sqlparser.SelectExprs) ([]query.Output, []string, error) {
 	outputs := make([]query.Output, 0, len(exprs))
 	names := make([]string, 0, len(exprs))
 	anonymous := 0
@@ -823,7 +860,7 @@ func selectOutputs(exprs sqlparser.SelectExprs) ([]query.Output, []string, error
 			outputs = append(outputs, query.NewOutput("", query.NewStar(node.TableName.Name.GetRawVal())))
 			names = append(names, starOutput)
 		case *sqlparser.AliasedExpr:
-			translated, err := expression(node.Expr)
+			translated, err := expression(d, node.Expr)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -894,7 +931,7 @@ func (d docTranslation) mutation(stmt sqlparser.Statement) (docQuery, error) {
 	var outputs []query.Output
 	var names []string
 	if len(returning) > 0 {
-		if outputs, names, err = selectOutputs(returning); err != nil {
+		if outputs, names, err = selectOutputs(t.dialect, returning); err != nil {
 			return nil, err
 		}
 	}
@@ -943,7 +980,7 @@ func (t *translator) insert(node *sqlparser.Insert) (query.Target, []query.Predi
 	}
 	assignments := make([]query.Assignment, 0, len(values))
 	for i, value := range values {
-		translated, err := expression(value)
+		translated, err := expression(t.dialect, value)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1002,7 +1039,7 @@ func (t *translator) update(node *sqlparser.Update) (query.Target, []query.Predi
 	}
 	assignments := make([]query.Assignment, 0, len(node.Exprs))
 	for _, set := range node.Exprs {
-		translated, translateErr := expression(set.Expr)
+		translated, translateErr := expression(t.dialect, set.Expr)
 		if translateErr != nil {
 			return nil, nil, translateErr
 		}

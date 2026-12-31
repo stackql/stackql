@@ -88,8 +88,11 @@ func execPayload(payload *sqlparser.ExecVarDef, signature omnisdk.MethodSignatur
 	return body, nil
 }
 
+// execLiteral translates an EXEC argument. The value becomes an SDK method
+// parameter and never reaches a SQL backend, so the embedded SQLite form is
+// used for any pattern-shaped argument.
 func execLiteral(expr sqlparser.Expr) (any, error) {
-	value, err := expression(expr)
+	value, err := expression(sqliteDialect{}, expr)
 	if err != nil {
 		return nil, err
 	}

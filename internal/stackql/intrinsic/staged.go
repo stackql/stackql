@@ -306,7 +306,7 @@ func planStagedSelect(
 	outputs := refs.outputs
 	// SQLite resolves output aliases in WHERE. PostgreSQL uses input columns there.
 	if translator.catalogue() == sqlfn.SQLite {
-		aliasOutputs, aliasErr := whereAliasOutputs(node)
+		aliasOutputs, aliasErr := whereAliasOutputs(translator.sqlDialect(), node)
 		if aliasErr != nil {
 			return nil, aliasErr
 		}

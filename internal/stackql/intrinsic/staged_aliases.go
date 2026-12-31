@@ -8,7 +8,7 @@ import (
 // Preserve aliases that WHERE references in the SDK source query. The backend
 // still evaluates the final projection, while SDK resolution can substitute the
 // original expression and retain precedence for actual source columns.
-func whereAliasOutputs(node *sqlparser.Select) ([]query.Output, error) {
+func whereAliasOutputs(d sqlDialect, node *sqlparser.Select) ([]query.Output, error) {
 	if node.Where == nil {
 		return nil, nil
 	}
@@ -29,7 +29,7 @@ func whereAliasOutputs(node *sqlparser.Select) ([]query.Output, error) {
 		if alias == "" || !names[alias] {
 			continue
 		}
-		value, err := expression(selected.Expr)
+		value, err := expression(d, selected.Expr)
 		if err != nil {
 			return nil, err
 		}
