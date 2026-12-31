@@ -11,11 +11,11 @@ import (
 	"github.com/stackql/stackql/internal/stackql/internal_data_transfer/internaldto"
 )
 
-// expandDocumentViews substitutes a single FROM view before the normal SDK
-// planner runs. SQL expressions remain AST nodes and are evaluated by the same
-// configured backend as ordinary projections. No view is executed while planning.
-//
-//nolint:errcheck,gocognit,funlen // Parsed SELECT AST shape and bounded recursive expansion are intentional.
+// expandDocumentViews substitutes provider document views before the normal
+// SDK planner runs. A single FROM view is inlined directly; views referenced
+// inside joins are expanded by expandJoinedDocumentViews. SQL expressions remain
+// AST nodes and are evaluated by the same configured backend as ordinary
+// projections. No view is executed while planning.
 func expandDocumentViews(
 	ctx queryContext,
 	original *sqlparser.Select,
@@ -25,85 +25,105 @@ func expandDocumentViews(
 	seen := map[string]bool{}
 	for depth := 0; depth < 16; depth++ {
 		if len(node.From) != 1 {
-			return node, nil
+			return expandJoinedDocumentViews(ctx, node, current)
 		}
 		table, ok := node.From[0].(*sqlparser.AliasedTableExpr)
 		if !ok {
-			return node, nil
+			return expandJoinedDocumentViews(ctx, node, current)
 		}
 		name, ok := table.Expr.(sqlparser.TableName)
 		if !ok {
 			return node, nil
 		}
-		bundle, isDoc := docProvider(resolveProvider(name.QualifierSecond.GetRawVal(), current))
-		if !isDoc {
-			return node, nil
+		bindings := viewLiteralBindings(node.Where, table.As.GetRawVal(), name.Name.GetRawVal())
+		view, err := resolveDocumentView(ctx, name, current, bindings)
+		if err != nil || view == nil {
+			return node, err
 		}
-		// Analyzer-owned handles have no provider document or resource view.
-		if bundle == "omni_relations" {
-			return node, nil
+		if seen[view.key] {
+			return nil, fmt.Errorf("document view cycle at %s", view.key)
 		}
-		service, resource := name.Qualifier.GetRawVal(), name.Name.GetRawVal()
-		root, err := docRoot(ctx, bundle)
-		if err != nil {
-			return nil, err
-		}
-		opts, err := documentOptions(ctx)
-		if err != nil {
-			return nil, err
-		}
-		view, exists, err := omnisdk.DocView(clientCall(ctx), root, providerBundle(ctx, bundle), service, resource, opts...)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			return node, nil
-		}
-		key := bundle + "." + service + "." + resource
-		if seen[key] {
-			return nil, fmt.Errorf("document view cycle at %s", key)
-		}
-		seen[key] = true
-		dialect, err := backendDialect(ctx)
-		if err != nil {
-			return nil, err
-		}
-		bindings := viewLiteralBindings(node.Where, table.As.GetRawVal(), resource)
-		ddl, viewInputs, err := viewSQL(view, dialect.catalogue(), bindings)
-		if err != nil {
-			return nil, fmt.Errorf("view %s: %w", key, err)
-		}
-		stmt, err := sqlparser.Parse(ddl)
-		if err != nil {
-			return nil, fmt.Errorf("view %s: %w", key, err)
-		}
-		projection, ok := stmt.(*sqlparser.Select)
-		if !ok {
-			return nil, fmt.Errorf("view %s must declare a SELECT", key)
-		}
-		if canonical := providerBundle(ctx, bundle); canonical != bundle {
-			projection = scopeProviderView(projection, bundle, canonical)
-		}
-		if len(projection.GroupBy) > 0 || projection.Having != nil || projection.Distinct ||
-			projection.Limit != nil || len(projection.OrderBy) > 0 {
-			return nil, fmt.Errorf("view %s requires a separate relational staging boundary", key)
-		}
+		seen[view.key] = true
 		// Clone the caller before replacing any AST references.
 		clone, err := sqlparser.Parse(statementSQL(node))
 		if err != nil {
 			return nil, err
 		}
-		node = clone.(*sqlparser.Select)
+		node = clone.(*sqlparser.Select) //nolint:errcheck // Root SELECT type is preserved.
 		alias := table.As.GetRawVal()
 		if alias == "" {
-			alias = resource
+			alias = name.Name.GetRawVal()
 		}
-		node, err = inlineDocumentView(node, projection, alias, viewInputs...)
+		node, err = inlineDocumentView(node, view.projection, alias, view.inputs...)
 		if err != nil {
-			return nil, fmt.Errorf("view %s: %w", key, err)
+			return nil, fmt.Errorf("view %s: %w", view.key, err)
 		}
 	}
 	return nil, fmt.Errorf("document views exceed the expansion depth bound")
+}
+
+// resolvedDocumentView is the parsed variant of a provider view selected for
+// the supplied bindings.
+type resolvedDocumentView struct {
+	key        string
+	projection *sqlparser.Select
+	inputs     []string
+}
+
+// resolveDocumentView returns nil without error when the table is not a
+// provider document view.
+func resolveDocumentView(
+	ctx queryContext,
+	name sqlparser.TableName,
+	current string,
+	bindings map[string]*sqlparser.ComparisonExpr,
+) (*resolvedDocumentView, error) {
+	bundle, isDoc := docProvider(resolveProvider(name.QualifierSecond.GetRawVal(), current))
+	// Analyzer-owned handles have no provider document or resource view.
+	if !isDoc || bundle == "omni_relations" {
+		return nil, nil //nolint:nilnil // Absence of a view is not an error.
+	}
+	service, resource := name.Qualifier.GetRawVal(), name.Name.GetRawVal()
+	root, err := docRoot(ctx, bundle)
+	if err != nil {
+		return nil, err
+	}
+	opts, err := documentOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view, exists, err := omnisdk.DocView(clientCall(ctx), root, providerBundle(ctx, bundle), service, resource, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, nil //nolint:nilnil // Absence of a view is not an error.
+	}
+	key := bundle + "." + service + "." + resource
+	dialect, err := backendDialect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ddl, viewInputs, err := viewSQL(view, dialect.catalogue(), bindings)
+	if err != nil {
+		return nil, fmt.Errorf("view %s: %w", key, err)
+	}
+	stmt, err := sqlparser.Parse(ddl)
+	if err != nil {
+		return nil, fmt.Errorf("view %s: %w", key, err)
+	}
+	projection, ok := stmt.(*sqlparser.Select)
+	if !ok {
+		return nil, fmt.Errorf("view %s must declare a SELECT", key)
+	}
+	if canonical := providerBundle(ctx, bundle); canonical != bundle {
+		projection = scopeProviderView(projection, bundle, canonical)
+	}
+	if len(projection.GroupBy) > 0 || projection.Having != nil || projection.Distinct ||
+		projection.Limit != nil || len(projection.OrderBy) > 0 {
+		return nil, fmt.Errorf("view %s requires a separate relational staging boundary", key)
+	}
+	return &resolvedDocumentView{key: key, projection: projection, inputs: viewInputs}, nil
 }
 
 func viewSQL(
@@ -132,25 +152,9 @@ func viewSQL(
 
 //nolint:errcheck,govet,gocognit,gocyclo,nestif,cyclop,funlen // AST rewriting keeps these cases together.
 func inlineDocumentView(node, view *sqlparser.Select, alias string, inputs ...string) (*sqlparser.Select, error) {
-	columns := map[string]sqlparser.Expr{}
-	for _, selection := range view.SelectExprs {
-		selected, ok := selection.(*sqlparser.AliasedExpr)
-		if !ok {
-			return nil, fmt.Errorf("view must name its projected columns")
-		}
-		name := selected.As.GetRawVal()
-		if name == "" {
-			if col, ok := selected.Expr.(*sqlparser.ColName); ok {
-				name = col.Name.GetRawVal()
-			}
-		}
-		if name == "" {
-			return nil, fmt.Errorf("view expression must declare an alias")
-		}
-		if _, duplicate := columns[name]; duplicate {
-			return nil, fmt.Errorf("view has duplicate column %s", name)
-		}
-		columns[name] = selected.Expr
+	columns, err := viewColumns(view)
+	if err != nil {
+		return nil, err
 	}
 	rewrite := func(expr sqlparser.SQLNode) sqlparser.SQLNode {
 		return sqlparser.Rewrite(expr, func(c *sqlparser.Cursor) bool {
@@ -240,6 +244,31 @@ func inlineDocumentView(node, view *sqlparser.Select, alias string, inputs ...st
 	}
 	node.From = view.From
 	return node, nil
+}
+
+// viewColumns maps each projected view column name to its expression.
+func viewColumns(view *sqlparser.Select) (map[string]sqlparser.Expr, error) {
+	columns := map[string]sqlparser.Expr{}
+	for _, selection := range view.SelectExprs {
+		selected, ok := selection.(*sqlparser.AliasedExpr)
+		if !ok {
+			return nil, fmt.Errorf("view must name its projected columns")
+		}
+		name := selected.As.GetRawVal()
+		if name == "" {
+			if col, isCol := selected.Expr.(*sqlparser.ColName); isCol {
+				name = col.Name.GetRawVal()
+			}
+		}
+		if name == "" {
+			return nil, fmt.Errorf("view expression must declare an alias")
+		}
+		if _, duplicate := columns[name]; duplicate {
+			return nil, fmt.Errorf("view has duplicate column %s", name)
+		}
+		columns[name] = selected.Expr
+	}
+	return columns, nil
 }
 
 // View SQL belongs to the host; describe its declared projections without executing it.
