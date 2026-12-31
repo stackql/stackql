@@ -15,6 +15,7 @@ import (
 	"github.com/stackql-labs/omnisdk/public/authorization"
 	"github.com/stackql-labs/omnisdk/public/secrets"
 	lrucache "github.com/stackql/stackql-parser/go/cache"
+	"github.com/stackql/stackql/internal/stackql/accessmanagement"
 	"github.com/stackql/stackql/internal/stackql/jsonpath"
 	dto "github.com/stackql/stackql/internal/stackql/runtimeconfig"
 )
@@ -270,6 +271,10 @@ func (hc *standardHandlerContext) setProviderSessionConfig(path string, rhs inte
 		}
 		var binding omnisdk.ProviderBinding
 		if err := decodeSessionObject(fields, &binding); err != nil {
+			return true, err
+		}
+		if err := accessmanagement.CheckCredentialSources(hc.GetExecutionContext(),
+			hc.runtimeContext.ClientCredentialSources, state.bindings[alias].Auth, binding.Auth); err != nil {
 			return true, err
 		}
 		if err := state.client.SetProvider(omnisdk.ClientFromContext(hc.GetExecutionContext()), alias, binding); err != nil {
