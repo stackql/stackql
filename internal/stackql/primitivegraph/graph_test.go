@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gonum.org/v1/gonum/graph/simple"
@@ -146,4 +149,86 @@ func TestPrimitiveNode(t *testing.T) {
 	err, hasErr := node.GetError()
 	require.True(t, hasErr)
 	require.ErrorIs(t, err, pr.err)
+}
+
+// slowPrimitive runs for a fixed span of fake time and records how many
+// executions overlapped, so admission bounds are observable.
+type slowPrimitive struct {
+	primitive.IPrimitive
+
+	span    time.Duration
+	mu      *sync.Mutex
+	running *int
+	peak    *int
+	fail    *atomic.Bool
+}
+
+func (p *slowPrimitive) IncidentData(int64, internaldto.ExecutorOutput) error { return nil }
+
+func (p *slowPrimitive) Execute(primitive.IPrimitiveCtx) internaldto.ExecutorOutput {
+	p.mu.Lock()
+	*p.running++
+	*p.peak = max(*p.peak, *p.running)
+	p.mu.Unlock()
+	time.Sleep(p.span)
+	p.mu.Lock()
+	*p.running--
+	p.mu.Unlock()
+	var err error
+	if p.fail != nil && p.fail.Load() {
+		err = errors.New("transient failure")
+	}
+	return internaldto.NewExecutorOutput(nil, nil, nil, internaldto.NewBackendMessages([]string{"ok"}), err)
+}
+
+// fanIn builds width independent slow nodes feeding one sink.
+func fanIn(limit, width int, fail *atomic.Bool) (primitivegraph.PrimitiveGraph, *int) {
+	var mu sync.Mutex
+	running, peak := 0, 0
+	holder := primitivegraph.NewPrimitiveGraphHolder(limit)
+	sink := &slowPrimitive{span: time.Second, mu: &mu, running: &running, peak: &peak}
+	sinkNode := holder.CreatePrimitiveNode(sink)
+	for i := range width {
+		source := &slowPrimitive{span: time.Second, mu: &mu, running: &running, peak: &peak}
+		if i == 0 {
+			source.fail = fail
+		}
+		holder.NewDependency(holder.CreatePrimitiveNode(source), sinkNode, 1.0)
+	}
+	return holder.GetPrimitiveGraph(), &peak
+}
+
+func TestExecuteBoundsConcurrencyAndAppliesBackpressure(t *testing.T) {
+	for _, tc := range []struct {
+		limit, width, peak int
+		elapsed            time.Duration
+	}{
+		{limit: -1, width: 6, peak: 6, elapsed: 2 * time.Second},
+		{limit: 2, width: 6, peak: 2, elapsed: 4 * time.Second},
+		{limit: 1, width: 3, peak: 1, elapsed: 4 * time.Second},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			graph, peak := fanIn(tc.limit, tc.width, nil)
+			require.NoError(t, graph.Optimise())
+			start := time.Now()
+			require.NoError(t, graph.Execute(nil).GetError())
+			// Fake time makes admission waves exact: ceil(width/limit) source
+			// waves followed by the sink.
+			require.Equal(t, tc.elapsed, time.Since(start), "limit %d", tc.limit)
+			require.Equal(t, tc.peak, *peak, "limit %d", tc.limit)
+		})
+	}
+}
+
+func TestReexecutionAfterFailureDoesNotReplayStaleError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var fail atomic.Bool
+		fail.Store(true)
+		graph, _ := fanIn(2, 3, &fail)
+		require.NoError(t, graph.Optimise())
+		require.Error(t, graph.Execute(nil).GetError())
+		// Cached plans are re-executed; a recovered dependency must succeed.
+		fail.Store(false)
+		require.NoError(t, graph.Execute(nil).GetError())
+	})
 }

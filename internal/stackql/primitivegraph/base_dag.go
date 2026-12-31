@@ -1,7 +1,6 @@
 package primitivegraph
 
 import (
-	"context"
 	"fmt"
 	"sync"
 
@@ -27,8 +26,7 @@ type standardBasePrimitiveGraph struct {
 	sorted                 []graph.Node
 	txnControlCounterSlice []internaldto.TxnControlCounters
 	txnControlCounterMutex sync.Mutex // guards txnControlCounterSlice; executors append concurrently
-	errGroup               *errgroup.Group
-	errGroupCtx            context.Context
+	concurrencyLimit       int
 	containsView           bool
 	containsUserRelation   bool // for tables and materialized views
 }
@@ -159,7 +157,7 @@ func (pg *standardBasePrimitiveGraph) reset() {
 //   - Uses the errgroup package to execute the graph in parallel.
 //   - Blocks on any node that has a dependency that has not been executed.
 //
-//nolint:gocognit // inherent complexity
+//nolint:gocognit,funlen // inherent complexity
 func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) internaldto.ExecutorOutput {
 	// Reset the graph.
 	// Absolutely necessary for re-execution
@@ -179,6 +177,10 @@ func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) inter
 		outChan[i] = make(chan internaldto.ExecutorOutput, 1)
 	}
 	outCache := make(map[int]internaldto.ExecutorOutput)
+	// A fresh group per run: errgroup keeps its first error forever, so a
+	// shared group would replay a failure into every later re-execution.
+	errGroup := new(errgroup.Group)
+	errGroup.SetLimit(pg.concurrencyLimit)
 	var currentNodeIdx int
 	idxMap := make(map[int64]int)
 	for _, node := range pg.sorted {
@@ -221,7 +223,7 @@ func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) inter
 			}
 			nodeIdx := currentNodeIdx
 			idxMap[nodeID] = nodeIdx
-			pg.errGroup.Go(
+			errGroup.Go(
 				func() error {
 					funOutput := executeNode(ctx, node)
 					thisChan := outChan[nodeIdx]
@@ -241,7 +243,7 @@ func (pg *standardBasePrimitiveGraph) Execute(ctx primitive.IPrimitiveCtx) inter
 			return internaldto.NewExecutorOutput(nil, nil, nil, nil, fmt.Errorf("unknown execution primitive type: '%T'", node))
 		}
 	}
-	if err := pg.errGroup.Wait(); err != nil {
+	if err := errGroup.Wait(); err != nil {
 		undoLog, _ := output.GetUndoLog()
 		return internaldto.NewExecutorOutput(nil, nil, nil, nil, err).WithUndoLog(undoLog)
 	}
@@ -303,11 +305,8 @@ func (pg *standardBasePrimitiveGraph) WithDebugName(_ string) primitive.IPrimiti
 }
 
 func newBasePrimitiveGraph(concurrencyLimit int) BasePrimitiveGraph {
-	eg, egCtx := errgroup.WithContext(context.Background())
-	eg.SetLimit(concurrencyLimit)
 	return &standardBasePrimitiveGraph{
-		g:           simple.NewWeightedDirectedGraph(0.0, 0.0),
-		errGroup:    eg,
-		errGroupCtx: egCtx,
+		g:                simple.NewWeightedDirectedGraph(0.0, 0.0),
+		concurrencyLimit: concurrencyLimit,
 	}
 }
