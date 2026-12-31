@@ -199,6 +199,45 @@ PG Session V2 Materialized View Lifecycle
     ...    stderr=${CURDIR}/tmp/PG-Session-v2-Materialized-View-Lifecycle-stderr.tmp
     [Teardown]    NONE
 
+PG Simple Query With Multiple Statements Executes Every Statement
+    ${inputStr} =    Catenate
+    ...    [
+    ...    "create materialized view vw_aws_usr_396 as select Arn, UserName, UserId, region from aws.iam.users where region = 'us-east-1'; select u1.UserName, u2.UserId, u2.Arn, u1.region from aws.iam.users u1 inner join vw_aws_usr_396 u2 on u1.Arn = u2.Arn where u1.region = 'us-east-1' and u2.region = 'us-east-1' order by u1.UserName desc;",
+    ...    "drop materialized view vw_aws_usr_396;"
+    ...    ]
+    ${inputList} =    Evaluate    ${inputStr}
+    ${outputStr} =    Catenate
+    ...    [
+    ...    { "UserName":  "Jackie", "UserId": "AIDIODR4TAW7CSEXAMPLE", "Arn": "arn:aws:iam::123456789012:user/division_abc/subdivision_xyz/engineering/Jackie", "region": "us-east-1" },
+    ...    { "UserName":  "Andrew", "UserId": "AID2MAB8DPLSRHEXAMPLE", "Arn": "arn:aws:iam::123456789012:user/division_abc/subdivision_xyz/engineering/Andrew", "region": "us-east-1" }
+    ...    ]
+    ${outputList} =    Evaluate    ${outputStr}
+    Should PG Client V2 Session Inline Equal
+    ...    ${POSTGRES_URL_UNENCRYPTED_CONN}
+    ...    ${inputList}
+    ...    ${outputList}
+    [Teardown]    NONE
+
+PG Simple Query With Multiple Statements Stops At The First Error
+    ${failing} =    Create List
+    ...    select 1 as one; select nothing from no_such_provider.no_such_service.no_such_resource; create materialized view vw_aws_usr_396_err as select Arn, UserName, UserId, region from aws.iam.users where region = 'us-east-1';
+    ${empty} =    Create List
+    Run Keyword And Expect Error    *no_such_provider*
+    ...    Should PG Client V2 Session Inline Equal    ${POSTGRES_URL_UNENCRYPTED_CONN}    ${failing}    ${empty}
+    ${inputStr} =    Catenate
+    ...    [
+    ...    "create materialized view vw_aws_usr_396_err as select UserName, region from aws.iam.users where region = 'us-east-1';",
+    ...    "select UserName from vw_aws_usr_396_err order by UserName desc;",
+    ...    "drop materialized view vw_aws_usr_396_err;"
+    ...    ]
+    ${inputList} =    Evaluate    ${inputStr}
+    ${outputList} =    Evaluate    [{"UserName": "Jackie"}, {"UserName": "Andrew"}]
+    Should PG Client V2 Session Inline Equal
+    ...    ${POSTGRES_URL_UNENCRYPTED_CONN}
+    ...    ${inputList}
+    ...    ${outputList}
+    [Teardown]    NONE
+
 PG Session Wrongly Named Column error recovery Azure Compute Table Nomenclature
     Should PG Client Session Inline Contain
     ...    ${PSQL_MTLS_CONN_STR_UNIX}
